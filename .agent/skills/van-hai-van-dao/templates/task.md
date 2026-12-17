@@ -3,7 +3,7 @@
 ## Mục tiêu
 
 ## Bối cảnh và tài liệu liên quan
-- Skill: van-hai-van-dao v0.1.0
+- Skill: van-hai-van-dao v<version trong registry>
 - ADR/GDD/Issue liên quan:
 
 ## Phạm vi được phép sửa

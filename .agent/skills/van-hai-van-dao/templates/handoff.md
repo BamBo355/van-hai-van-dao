@@ -1,6 +1,6 @@
 HANDOFF — TASK-000
 - Agent:
-- Skill: van-hai-van-dao v0.1.0
+- Skill: van-hai-van-dao v<version trong registry>
 - Kết quả:
 - PR/commit:
 - File đã đổi:
