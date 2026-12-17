@@ -15,10 +15,10 @@ Không sửa bản copy riêng trên từng máy. Mọi thay đổi skill đi qu
 - Đọc skill từ repo trước mỗi task.
 - Nếu môi trường Nexus hỗ trợ custom skill, đăng ký bản trong repo hoặc đồng bộ từ repo; không duy trì bản sửa tay riêng.
 
-## Hermes trên Mac
+## Linh Nhãn — profile Hermes trên Mac
 
 - Clone repo game về Mac.
-- Trỏ thư mục skill của Hermes tới `.agent/skills/van-hai-van-dao/` bằng symlink nếu Hermes hỗ trợ, hoặc cấu hình Hermes đọc skill từ repo.
+- Trỏ thư mục skill của profile Linh Nhãn tới `.agent/skills/van-hai-van-dao/` bằng symlink nếu Hermes hỗ trợ, hoặc cấu hình profile đọc skill từ repo.
 - Trước task phải `git pull` để nhận skill mới nhất.
 
 ## LLM/agent runner trên PC

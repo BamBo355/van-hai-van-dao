@@ -1,6 +1,6 @@
 # AGENTS.md — Luật bắt buộc cho mọi agent
 
-Dự án này được triển khai bởi Nexus, Hermes trên Mac và LLM/agent runner trên PC của chủ dự án.
+Dự án này được triển khai bởi Nexus (`nexus-muse`), Linh Nhãn (`linh-nhan`, profile Hermes riêng cho dự án trên Mac) và Nexus (PC) (`nexus-pc`). Trong task/label/branch/claim/handoff luôn dùng mã định danh, không ghi mỗi chữ “Nexus”.
 
 ## Trước khi nhận việc
 

@@ -1,13 +1,13 @@
 ---
 name: van-hai-van-dao
-description: Bộ luật bắt buộc cho mọi agent tham gia dự án game online tu tiên 3D Vân Hải Vấn Đạo. Dùng khi thiết kế, viết code, sửa lỗi, tạo asset/nội dung, kiểm thử, review, deploy hoặc bàn giao bất kỳ phần nào của dự án, để Nexus, Hermes trên Mac và LLM/agent runner trên PC dùng cùng stack, cùng version, cùng kiến trúc và cùng quy trình claim/handoff.
+description: Bộ luật bắt buộc cho mọi agent tham gia dự án game online tu tiên 3D Vân Hải Vấn Đạo. Dùng khi thiết kế, viết code, sửa lỗi, tạo asset/nội dung, kiểm thử, review, deploy hoặc bàn giao bất kỳ phần nào của dự án, để Nexus (Muse), Linh Nhãn (profile Hermes trên Mac) và Nexus (PC) dùng cùng stack, cùng version, cùng kiến trúc và cùng quy trình claim/handoff.
 metadata:
-  version: 0.2.0
+  version: 0.2.1
   status: approved
   canonical_location: .agent/skills/van-hai-van-dao/
 ---
 
-# Vân Hải Vấn Đạo — Skill dùng chung cho Nexus, Hermes và PC LLM
+# Vân Hải Vấn Đạo — Skill dùng chung cho Nexus, Linh Nhãn và Nexus (PC)
 
 ## 1. Mục đích
 
@@ -32,7 +32,7 @@ Yêu cầu mới nhất của chủ dự án
 ```
 
 - Bản skill chính thức nằm trong repo tại `.agent/skills/van-hai-van-dao/`.
-- Không sửa bản copy local trên Nexus/Hermes/PC. Muốn sửa skill phải mở PR vào bản chính thức.
+- Không sửa bản copy local trên máy của từng agent. Muốn sửa skill phải mở PR vào bản chính thức.
 - Khi claim task, agent phải ghi `skill_version` và commit của repo đang dùng.
 - Quyết định chốt trong chat chưa ghi vào Issue/ADR/skill thì chưa phải quyết định chính thức.
 
@@ -105,7 +105,7 @@ Luật ranh giới:
 Đọc `references/collaboration.md`.
 
 - Một task, một branch, một PR.
-- Branch: `agent/<nexus|hermes|pc>/task-<id>-<slug>`.
+- Branch: `agent/<nexus-muse|linh-nhan|nexus-pc>/task-<id>-<slug>`.
 - Không sửa trực tiếp `main`.
 - Không sửa ngoài phạm vi đã claim. Muốn mở rộng phạm vi phải cập nhật Issue trước.
 - Blocked thì báo sớm: đang chờ ai, cần quyết định gì, đã thử gì.
