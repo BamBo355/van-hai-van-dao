@@ -12,11 +12,11 @@ precedence:
 
 skills:
   - name: van-hai-van-dao
-    version: 0.2.0
+    version: 0.2.1
     status: approved
     type: core
     path: .agent/skills/van-hai-van-dao/
-    owner: nexus
+    owner: nexus-muse
     scope: >
       Hiến pháp dự án: stack/version khóa, kiến trúc, claim/handoff,
       chuẩn code, thiết kế cốt lõi, kiểm thử và quản trị nhiều skill.

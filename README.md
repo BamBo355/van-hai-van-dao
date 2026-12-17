@@ -25,7 +25,7 @@ Chi tiết version và chính sách nâng cấp nằm trong `.agent/skills/van-h
 
 ## Phối hợp ba agent
 
-Dự án được triển khai bởi Nexus, Hermes trên Mac và LLM/agent runner trên PC. Mọi agent phải đọc sổ đăng ký `.agent/skills/registry.yaml` và skill lõi `.agent/skills/van-hai-van-dao/SKILL.md`, claim task trước khi sửa file và bàn giao bằng PR kèm handoff. Skill chuyên ngành chỉ được dùng khi đã đăng ký và không được ghi đè skill lõi.
+Dự án được triển khai bởi Nexus (`nexus-muse`), Linh Nhãn (`linh-nhan`, profile Hermes trên Mac) và Nexus (PC) (`nexus-pc`). Mọi agent phải đọc sổ đăng ký `.agent/skills/registry.yaml` và skill lõi `.agent/skills/van-hai-van-dao/SKILL.md`, claim task trước khi sửa file và bàn giao bằng PR kèm handoff. Skill chuyên ngành chỉ được dùng khi đã đăng ký và không được ghi đè skill lõi.
 
 - Lộ trình: `docs/ROADMAP.md`
 - Giao thức phối hợp: `docs/COLLABORATION.md`

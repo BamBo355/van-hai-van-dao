@@ -5,7 +5,7 @@
 | Agent | Vai trò chính |
 |---|---|
 | Nexus | Kiến trúc, chia task, code lõi, review, tích hợp, deploy, trọng tài xung đột |
-| Hermes trên Mac | Chạy thử local, visual QA, asset, lỗi môi trường Mac |
+| Linh Nhãn (`linh-nhan`, profile Hermes trên Mac) | Chạy thử local, visual QA, asset, lỗi môi trường Mac |
 | PC LLM/agent runner | Mô phỏng, nội dung/asset biến thể, batch test, task độc lập được giao |
 | Chủ dự án | Tầm nhìn, phạm vi, cảm giác game, duyệt cổng lớn |
 

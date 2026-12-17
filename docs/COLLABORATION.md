@@ -1,4 +1,4 @@
-# Giao thức phối hợp Nexus – Hermes – LLM trên PC
+# Giao thức phối hợp Nexus – Linh Nhãn – Nexus (PC)
 
 > Mục tiêu: ba agent cùng hiểu một trạng thái dự án, không làm trùng việc, và khi một agent xong phần A thì hai agent còn lại tự biết A đã xong để nhận phần tiếp theo.
 
@@ -32,7 +32,7 @@ flowchart TD
     H[Huynh<br/>Product Owner, duyệt cổng lớn] --> O[Nexus<br/>Kiến trúc, điều phối, review, tích hợp]
     O <--> G[(GitHub Repo<br/>code, docs, ADR, PR)]
     O <--> I[GitHub Issues / Projects<br/>task, claim, trạng thái, phụ thuộc]
-    HM[Hermes trên Mac<br/>chạy thử local, asset, visual QA] <--> G
+    HM[Linh Nhãn (Hermes Mac)<br/>chạy thử local, asset, visual QA] <--> G
     HM <--> I
     PC[LLM + agent runner trên PC<br/>tác vụ nặng, mô phỏng, sinh nội dung] <--> G
     PC <--> I
@@ -48,7 +48,7 @@ flowchart TD
 |---|---|---|
 | Huynh | Chốt tầm nhìn, phạm vi, cảm giác game, duyệt mốc lớn | Vi quản lý từng task nhỏ |
 | Nexus | Kiến trúc, chia task, code client/server quan trọng, review PR, tích hợp, deploy, kiểm chứng | Tự ý đổi phạm vi lớn chưa qua huynh |
-| Hermes trên Mac | Chạy game trên Mac, kiểm tra hình ảnh/điều khiển, quản lý asset local, sửa lỗi môi trường Mac, nhận thông báo qua gateway | Sửa cùng module với Nexus khi chưa claim |
+| Linh Nhãn (`linh-nhan`) | Chạy game trên Mac, kiểm tra hình ảnh/điều khiển, quản lý asset local, sửa lỗi môi trường Mac, nhận thông báo qua gateway | Sửa cùng module với Nexus khi chưa claim |
 | LLM trên PC | Sinh/biến thể asset và nội dung, mô phỏng cân bằng, chạy batch test/render, phân tích log, code task độc lập được giao | Tự merge code, tự đổi kiến trúc, giữ kết quả chỉ trên PC |
 
 Lưu ý: **LLM trần trên PC không tự biết có việc mới**. PC cần một agent runner/watcher có khả năng đọc GitHub, nhận task, chạy model/công cụ, commit/push và báo cáo. Tương tự, Hermes và Nexus cũng cần cơ chế kiểm tra sự kiện; không agent nào tự đồng bộ chỉ vì đã từng đọc chat.
@@ -127,10 +127,10 @@ sequenceDiagram
 
 1. Trước khi làm, agent phải `git pull`, đọc `AGENTS.md`, task, ADR liên quan và kiểm tra Issue chưa có chủ.
 2. Claim bằng cách đồng thời:
-   - Gán assignee hoặc label `agent:nexus`, `agent:hermes`, `agent:pc`.
+   - Gán assignee hoặc label `agent:nexus-muse`, `agent:linh-nhan`, `agent:nexus-pc`.
    - Chuyển trạng thái sang `Claimed/In Progress`.
    - Comment theo mẫu claim bên dưới.
-   - Tạo branch riêng: `agent/nexus/task-014-flight-camera`.
+   - Tạo branch riêng: `agent/nexus-muse/task-014-flight-camera`.
 3. Không claim nếu task chưa Ready, còn phụ thuộc chưa Done, hoặc phạm vi file trùng task đang chạy.
 4. Nếu hai agent claim gần như cùng lúc, claim có timestamp sớm hơn thắng; agent còn lại dừng ngay và chọn việc khác. Nexus là trọng tài khi tranh chấp.
 5. Claim có thời hạn thuê việc (lease):
@@ -219,7 +219,7 @@ Ví dụ ma trận sở hữu ban đầu:
 |---|---|---|
 | Kiến trúc, server, database | Nexus | Huynh duyệt quyết định lớn |
 | Gameplay client, camera, HUD | Nexus | Hermes kiểm tra trên Mac |
-| Asset, animation, visual QA | Hermes | Nexus review tích hợp |
+| Asset, animation, visual QA | Linh Nhãn | Nexus review tích hợp |
 | Nội dung NPC, nhiệm vụ, mô phỏng cân bằng | PC LLM | Nexus/Hermes kiểm chứng |
 | Deploy, CI, bảo mật | Nexus | Huynh duyệt production |
 | GDD, phạm vi, cảm giác game | Huynh | Nexus phản biện và ghi ADR |
@@ -242,7 +242,7 @@ Luật code:
 ```text
 TASK-010 Nexus: Thiết kế flight controller và HUD
     ↓ merge + handoff
-TASK-011 Hermes: Chạy thử trên Mac, quay video, báo điểm giật camera
+TASK-011 Linh Nhãn: Chạy thử trên Mac, quay video, báo điểm giật camera
 TASK-012 PC LLM: Mô phỏng đường cong tốc độ/độ cao, đề xuất thông số
     ↓ cả hai Done
 TASK-013 Nexus: Tích hợp thông số, sửa camera, mở khóa combat trên không
@@ -275,7 +275,7 @@ TASK-011 và TASK-012 chạy song song được vì không sửa cùng file. TAS
 ### Tuần đầu
 
 - Chạy thủ công claim/handoff.
-- Nexus điều phối, Hermes và PC chỉ nhận task Ready.
+- Nexus điều phối, Linh Nhãn và Nexus (PC) chỉ nhận task Ready.
 - Cuối tuần xem lại: có trùng việc không, handoff thiếu gì, task nào hay blocked.
 
 ### Sau khi quy trình ổn
