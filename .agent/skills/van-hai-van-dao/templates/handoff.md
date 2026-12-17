@@ -1,0 +1,13 @@
+HANDOFF — TASK-000
+- Agent:
+- Skill: van-hai-van-dao v0.1.0
+- Kết quả:
+- PR/commit:
+- File đã đổi:
+- Quyết định/ADR liên quan:
+- Đã kiểm thử:
+- Bằng chứng ảnh/video/log:
+- Chưa làm / giới hạn:
+- Rủi ro còn lại:
+- Task được mở khóa:
+- Việc tiếp theo đề xuất và agent nên nhận:

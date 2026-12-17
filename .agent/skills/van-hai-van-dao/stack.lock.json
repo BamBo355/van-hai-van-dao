@@ -1,0 +1,49 @@
+{
+  "baseline": {
+    "colyseusLine": "0.18",
+    "language": "TypeScript strict",
+    "next": "16.5.2",
+    "tailwindLine": "4",
+    "three": "0.187.0"
+  },
+  "forbiddenDependencies": [
+    "babylonjs",
+    "@babylonjs/core",
+    "playcanvas",
+    "@react-three/fiber",
+    "@react-three/drei",
+    "nuxt",
+    "@angular/core"
+  ],
+  "forbiddenLockfiles": [
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lockb",
+    "bun.lock"
+  ],
+  "notes": [
+    "Baseline checked on 2026-12-17. At scaffold time, verify current stable versions, install exact pins, and update this file plus package-lock.json in the same PR.",
+    "After scaffold merge, package.json and package-lock.json are the source of truth."
+  ],
+  "requiredExactPinsAfterScaffold": [
+    "next",
+    "react",
+    "react-dom",
+    "three",
+    "colyseus",
+    "@colyseus/sdk",
+    "zustand",
+    "tailwindcss",
+    "typescript"
+  ],
+  "runtime": {
+    "lockfile": "package-lock.json",
+    "nodeMajor": 24,
+    "packageManager": "npm"
+  },
+  "skill": {
+    "name": "van-hai-van-dao",
+    "status": "approved",
+    "version": "0.1.0"
+  }
+}
