@@ -3,7 +3,7 @@
 
 ## Agent và skill
 - Agent: nexus / hermes / pc
-- Skill: van-hai-van-dao v0.1.0
+- Skill: van-hai-van-dao v<version trong registry>
 - Commit nền:
 
 ## Kết quả

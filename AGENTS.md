@@ -4,7 +4,7 @@ Dự án này được triển khai bởi Nexus, Hermes trên Mac và LLM/agent 
 
 ## Trước khi nhận việc
 
-1. Đọc `.agent/skills/van-hai-van-dao/SKILL.md` và các tài liệu tham chiếu liên quan.
+1. Đọc `.agent/skills/registry.yaml`, skill lõi `.agent/skills/van-hai-van-dao/SKILL.md` và skill chuyên ngành đã đăng ký liên quan tới task.
 2. Đọc Issue của task, ADR liên quan và kiểm tra task ở trạng thái Ready.
 3. Claim task theo giao thức trong skill trước khi sửa bất kỳ file nào.
 4. Ghi skill version, commit nền, branch và phạm vi file trong comment claim.
@@ -21,3 +21,5 @@ Dự án này được triển khai bởi Nexus, Hermes trên Mac và LLM/agent 
 - Quyết định quan trọng phải ghi vào Issue/ADR, không chỉ nằm trong chat.
 
 Chi tiết đầy đủ nằm trong `.agent/skills/van-hai-van-dao/`.
+
+Skill chuyên ngành không được ghi đè skill lõi. Skill chưa đăng ký trong registry thì không được dùng cho dự án.

@@ -1,0 +1,30 @@
+# Sổ đăng ký skill chính thức của dự án Vân Hải Vấn Đạo.
+# Chỉ skill có trong file này mới được ba agent dùng cho dự án.
+# Thêm/sửa/loại bỏ skill phải qua PR, kiểm tra xung đột và được chủ dự án duyệt.
+
+version: 1
+precedence:
+  - owner_instruction
+  - approved_adr
+  - core_skill
+  - domain_skill
+  - external_generic_skill
+
+skills:
+  - name: van-hai-van-dao
+    version: 0.2.0
+    status: approved
+    type: core
+    path: .agent/skills/van-hai-van-dao/
+    owner: nexus
+    scope: >
+      Hiến pháp dự án: stack/version khóa, kiến trúc, claim/handoff,
+      chuẩn code, thiết kế cốt lõi, kiểm thử và quản trị nhiều skill.
+    depends_on: []
+    conflicts_with: []
+    supersedes: []
+
+# Skill chuyên ngành dự kiến trong tương lai chỉ được thêm khi có nhu cầu thật.
+# Ví dụ tên hợp lệ: van-hai-threejs-flight, van-hai-colyseus-server,
+# van-hai-game-balance, van-hai-asset-pipeline, van-hai-npc-content,
+# van-hai-qa-release. Chưa đăng ký thì chưa được dùng cho dự án.

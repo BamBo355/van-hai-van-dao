@@ -2,7 +2,7 @@
 name: van-hai-van-dao
 description: Bộ luật bắt buộc cho mọi agent tham gia dự án game online tu tiên 3D Vân Hải Vấn Đạo. Dùng khi thiết kế, viết code, sửa lỗi, tạo asset/nội dung, kiểm thử, review, deploy hoặc bàn giao bất kỳ phần nào của dự án, để Nexus, Hermes trên Mac và LLM/agent runner trên PC dùng cùng stack, cùng version, cùng kiến trúc và cùng quy trình claim/handoff.
 metadata:
-  version: 0.1.0
+  version: 0.2.0
   status: approved
   canonical_location: .agent/skills/van-hai-van-dao/
 ---
@@ -149,7 +149,19 @@ Dừng, chuyển task sang Blocked và hỏi chủ dự án/Nexus khi:
 - Quyết định ảnh hưởng kinh tế, PvP, mất mát khi chết, monetization hoặc dữ liệu người chơi.
 - Không kiểm chứng được kết quả nhưng sắp tuyên bố hoàn thành.
 
-## 10. Tài liệu tham chiếu
+## 10. Quản trị nhiều skill
+
+Dự án dùng mô hình skill lõi + skill chuyên ngành. Skill này là skill lõi và có quyền ưu tiên cao hơn mọi skill chuyên ngành `van-hai-*`.
+
+- Chỉ dùng skill đã đăng ký trong `.agent/skills/registry.yaml`.
+- Skill chuyên ngành không được tự đổi stack, version, kiến trúc hoặc quy trình claim/handoff của skill lõi.
+- Thứ tự ưu tiên: yêu cầu của chủ dự án → ADR đã duyệt → skill lõi → skill chuyên ngành → skill chung bên ngoài.
+- Thêm/sửa/loại bỏ skill phải qua PR, kiểm tra xung đột, tăng version và cập nhật registry.
+- Hai skill mâu thuẫn mà thứ tự ưu tiên không giải quyết được thì dừng báo blocked, chờ Nexus/chủ dự án quyết định.
+
+Chi tiết tại `references/skill-governance.md`.
+
+## 11. Tài liệu tham chiếu
 
 - `references/stack-lock.md` — stack, version và chính sách nâng cấp.
 - `references/architecture.md` — monorepo, module, protocol, dữ liệu.
@@ -157,6 +169,7 @@ Dừng, chuyển task sang Blocked và hỏi chủ dự án/Nexus khi:
 - `references/coding-standards.md` — chuẩn TypeScript/Three.js/server.
 - `references/game-design.md` — vòng lặp, cảnh giới, phạm vi MVP.
 - `references/testing-release.md` — kiểm thử, CI, deploy, rollback.
+- `references/skill-governance.md` — quản trị skill lõi/skill chuyên ngành, registry và chống xung đột.
 - `templates/` — mẫu task, claim, handoff và ADR.
 - `scripts/check-stack.mjs` — script kiểm tra version/dependency cấm.
 - `stack.lock.json` — dữ liệu máy đọc được về stack khóa.
