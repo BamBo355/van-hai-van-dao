@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ISLAND } from "./islandMath";
 
 /** Biển mây tái sử dụng quanh người chơi + đảo placeholder + hạt gió. */
 export interface World {
@@ -53,7 +54,6 @@ export function createWorld(scene: THREE.Scene): World {
   const grassMaterial = track(new THREE.MeshStandardMaterial({ color: 0x7fae8e, roughness: 0.9 }));
   const treeMaterial = track(new THREE.MeshStandardMaterial({ color: 0x3f7a52, roughness: 0.9 }));
   const islandSpots: [number, number, number, number][] = [
-    [0, 16, -180, 13], // đảo đích
     [-90, 26, -110, 9],
     [110, 34, -60, 11],
     [-130, 20, 60, 10],
@@ -78,6 +78,122 @@ export function createWorld(scene: THREE.Scene): World {
     island.position.set(x, y, z);
     scene.add(island);
   }
+
+
+  // Đảo chính Thanh Khê: mặt phẳng đáp + bãi đáp phát sáng + cổng/cây/đá/biển tên/NPC (TASK-008).
+  const island = new THREE.Group();
+  const rockMain = new THREE.Mesh(track(new THREE.ConeGeometry(ISLAND.radius, 26, 9)), rockMaterial);
+  rockMain.rotation.x = Math.PI;
+  rockMain.position.set(ISLAND.centerX, ISLAND.surfaceY - 13, ISLAND.centerZ);
+  island.add(rockMain);
+  const surface = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(ISLAND.radius, ISLAND.radius * 0.94, 1.6, 24)),
+    grassMaterial,
+  );
+  surface.position.set(ISLAND.centerX, ISLAND.surfaceY - 0.8, ISLAND.centerZ);
+  island.add(surface);
+  // Bãi đáp: đĩa đá + vòng phát sáng + cột sáng dẫn đường.
+  const pad = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(4.2, 4.2, 0.25, 24)),
+    track(new THREE.MeshStandardMaterial({ color: 0xcfd8dc, roughness: 0.6 })),
+  );
+  pad.position.set(ISLAND.padX, ISLAND.surfaceY + 0.12, ISLAND.padZ);
+  island.add(pad);
+  const padRing = new THREE.Mesh(
+    track(new THREE.TorusGeometry(3.6, 0.12, 8, 40)),
+    track(new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x14b8a6, emissiveIntensity: 1.4 })),
+  );
+  padRing.rotation.x = Math.PI / 2;
+  padRing.position.set(ISLAND.padX, ISLAND.surfaceY + 0.3, ISLAND.padZ);
+  island.add(padRing);
+  const beacon = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.5, 1.4, 26, 12, 1, true)),
+    track(new THREE.MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide })),
+  );
+  beacon.position.set(ISLAND.padX, ISLAND.surfaceY + 13, ISLAND.padZ);
+  island.add(beacon);
+  // Cổng đá phía bắc đảo.
+  const gateMaterial = track(new THREE.MeshStandardMaterial({ color: 0x9c4a3c, roughness: 0.8 }));
+  for (const dx of [-3, 3]) {
+    const pillar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.45, 0.55, 6, 8)), gateMaterial);
+    pillar.position.set(ISLAND.centerX + dx, ISLAND.surfaceY + 3, ISLAND.centerZ - 10);
+    island.add(pillar);
+  }
+  const lintel = new THREE.Mesh(track(new THREE.BoxGeometry(8.4, 0.6, 0.8)), gateMaterial);
+  lintel.position.set(ISLAND.centerX, ISLAND.surfaceY + 6.2, ISLAND.centerZ - 10);
+  island.add(lintel);
+  const lintel2 = new THREE.Mesh(track(new THREE.BoxGeometry(6.4, 0.45, 0.7)), gateMaterial);
+  lintel2.position.set(ISLAND.centerX, ISLAND.surfaceY + 4.9, ISLAND.centerZ - 10);
+  island.add(lintel2);
+  // Cây + đá quanh đảo (tránh bãi đáp và NPC).
+  const trunkMaterial = track(new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.9 }));
+  const treeSpots: [number, number][] = [[-12, -6], [-15, 4], [-8, 10], [11, 9], [14, -3], [8, -13], [-6, -14]];
+  for (const [dx, dz] of treeSpots) {
+    const trunk = new THREE.Mesh(track(new THREE.CylinderGeometry(0.22, 0.3, 1.6, 6)), trunkMaterial);
+    trunk.position.set(ISLAND.centerX + dx, ISLAND.surfaceY + 0.8, ISLAND.centerZ + dz);
+    island.add(trunk);
+    const crown = new THREE.Mesh(track(new THREE.ConeGeometry(1.5, 4.2, 7)), treeMaterial);
+    crown.position.set(ISLAND.centerX + dx, ISLAND.surfaceY + 3.6, ISLAND.centerZ + dz);
+    island.add(crown);
+  }
+  for (const [dx, dz, r] of [[-10, 2, 1.1], [12, 4, 0.8], [-4, -12, 0.9]] as [number, number, number][]) {
+    const stone = new THREE.Mesh(track(new THREE.DodecahedronGeometry(r)), rockMaterial);
+    stone.position.set(ISLAND.centerX + dx, ISLAND.surfaceY + r * 0.6, ISLAND.centerZ + dz);
+    island.add(stone);
+  }
+  // Biển tên + tên NPC bằng canvas texture (không asset ngoài).
+  const makeLabel = (text: string, scale: number): THREE.Sprite => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "rgba(255,255,255,0.88)";
+    ctx.beginPath();
+    ctx.roundRect(56, 24, 400, 80, 24);
+    ctx.fill();
+    ctx.fillStyle = "#134e4a";
+    ctx.font = "bold 44px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, 256, 66);
+    const texture = track(new THREE.CanvasTexture(canvas));
+    const sprite = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: texture, transparent: true })));
+    sprite.scale.set(scale, scale / 4, 1);
+    return sprite;
+  };
+  const sign = makeLabel(ISLAND.name, 11);
+  sign.position.set(ISLAND.centerX, ISLAND.surfaceY + 9, ISLAND.centerZ - 10);
+  island.add(sign);
+  // NPC placeholder: áo choàng nâu + đầu + búi tóc + gậy, tên trên đầu.
+  const npc = new THREE.Group();
+  const npcRobe = new THREE.Mesh(
+    track(new THREE.ConeGeometry(0.55, 1.7, 10)),
+    track(new THREE.MeshStandardMaterial({ color: 0x8a6d3b, roughness: 0.85 })),
+  );
+  npcRobe.position.y = 0.85;
+  npc.add(npcRobe);
+  const npcHead = new THREE.Mesh(
+    track(new THREE.SphereGeometry(0.27, 14, 12)),
+    track(new THREE.MeshStandardMaterial({ color: 0xf2c9a4, roughness: 0.7 })),
+  );
+  npcHead.position.y = 1.9;
+  npc.add(npcHead);
+  const npcBun = new THREE.Mesh(
+    track(new THREE.SphereGeometry(0.13, 10, 8)),
+    track(new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.9 })),
+  );
+  npcBun.position.set(0, 2.16, 0.1);
+  npc.add(npcBun);
+  const staff = new THREE.Mesh(track(new THREE.CylinderGeometry(0.04, 0.04, 2.1, 6)), trunkMaterial);
+  staff.position.set(0.55, 1.05, 0);
+  npc.add(staff);
+  const npcLabel = makeLabel(ISLAND.npcName, 5.5);
+  npcLabel.position.y = 2.9;
+  npc.add(npcLabel);
+  npc.position.set(ISLAND.npcX, ISLAND.surfaceY, ISLAND.npcZ);
+  npc.rotation.y = Math.PI * 0.85;
+  island.add(npc);
+  scene.add(island);
 
   // Hạt gió/linh khí: trôi ngược hướng bay, bọc quanh người chơi.
   const windPositions = new Float32Array(WIND_COUNT * 3);
@@ -110,13 +226,15 @@ export function createWorld(scene: THREE.Scene): World {
     }
     wind.position.copy(playerPos);
     windGeometry.attributes.position!.needsUpdate = true;
+    beacon.rotation.y += dt * 0.6;
+    npc.position.y = ISLAND.surfaceY + Math.sin(performance.now() / 600) * 0.05;
     const windMaterial = wind.material as THREE.PointsMaterial;
     windMaterial.opacity = Math.min(0.85, velocity.length() / 45);
   };
 
   return {
-    targetIsland: new THREE.Vector3(0, 26, -180),
-    targetName: "Thanh Khê Đảo",
+    targetIsland: new THREE.Vector3(ISLAND.padX, ISLAND.surfaceY, ISLAND.padZ),
+    targetName: ISLAND.name,
     update,
     dispose: () => disposables.forEach((item) => item.dispose()),
   };

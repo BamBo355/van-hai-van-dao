@@ -9,6 +9,8 @@ export interface PlayerRig {
   scarf: THREE.Mesh;
   trail: THREE.Points;
   trailPositions: Float32Array;
+  /** Đi bộ: kiếm thu nhỏ đeo sau lưng; bay: kiếm dưới chân. */
+  setWalking: (walking: boolean) => void;
   dispose: () => void;
 }
 
@@ -24,18 +26,20 @@ export function createPlayer(scene: THREE.Scene): PlayerRig {
   };
 
   // Kiếm: lưỡi dài phát sáng nhẹ + chuôi, nhân vật đứng trên lưỡi.
+  const sword = new THREE.Group();
+  group.add(sword);
   const blade = new THREE.Mesh(
     track(new THREE.BoxGeometry(0.16, 0.05, 3.4)),
     track(new THREE.MeshStandardMaterial({ color: 0xd7e6ee, emissive: 0x3d7ea6, emissiveIntensity: 0.55, roughness: 0.35 })),
   );
   blade.position.set(0, 0, -0.4);
-  group.add(blade);
+  sword.add(blade);
   const guard = new THREE.Mesh(
     track(new THREE.BoxGeometry(0.5, 0.09, 0.12)),
     track(new THREE.MeshStandardMaterial({ color: 0xb08a3e, roughness: 0.5 })),
   );
   guard.position.set(0, 0.02, 1.25);
-  group.add(guard);
+  sword.add(guard);
 
   // Thân áo choàng dạng nón + đầu + búi tóc.
   const robe = new THREE.Mesh(
@@ -77,8 +81,21 @@ export function createPlayer(scene: THREE.Scene): PlayerRig {
   trail.frustumCulled = false;
   scene.add(trail);
 
+  const setWalking = (walking: boolean) => {
+    if (walking) {
+      sword.scale.setScalar(0.45);
+      sword.position.set(0.25, 1.15, 0.55);
+      sword.rotation.set(-1.15, 0, 0.35);
+    } else {
+      sword.scale.setScalar(1);
+      sword.position.set(0, 0, 0);
+      sword.rotation.set(0, 0, 0);
+    }
+  };
+
   return {
     group,
+    setWalking,
     scarf,
     trail,
     trailPositions,

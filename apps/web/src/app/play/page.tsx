@@ -96,15 +96,34 @@ export default function PlayPage() {
           <p className="mt-1 text-xs text-slate-600">Tăng tốc (Space)</p>
         </div>
       </div>
+      {hud.prompt && hud.locked && (
+        <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-full bg-teal-700/90 px-5 py-2 text-sm font-semibold text-white shadow">
+          {hud.prompt}
+        </div>
+      )}
+      {hud.dialog && (
+        <div className="pointer-events-none absolute bottom-24 left-1/2 w-[min(560px,92vw)] -translate-x-1/2 rounded-2xl bg-white/92 px-6 py-5 shadow-lg">
+          <p className="font-bold text-teal-900">Trưởng thôn Thanh Khê</p>
+          <p className="mt-2 text-sm leading-6">
+            Đạo hữu ngự kiếm tới được Thanh Khê Thôn, quả là có duyên. Thôn ta nằm giữa Biển Mây, dân làng sống
+            nhờ linh khí quanh đảo, dạo này yêu thú quanh vùng bỗng nhiều hơn trước.
+          </p>
+          <p className="mt-2 text-sm leading-6">
+            <span className="font-semibold">Nhiệm vụ đầu tiên:</span> bay một vòng quanh đảo, ghi nhớ vị trí bãi
+            đáp và cổng đá, rồi quay lại gặp ta. Tu hành bắt đầu từ việc hiểu rõ nơi mình đứng.
+          </p>
+          <p className="mt-3 text-xs text-slate-500">E hoặc Enter — đóng thoại</p>
+        </div>
+      )}
       {!hud.locked && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="rounded-2xl bg-white/85 px-8 py-6 text-center shadow-lg">
             <p className="text-xl font-bold">Ngự kiếm qua Biển Mây</p>
-            <p className="mt-2 text-sm">Nhấn vào màn hình để khóa chuột và bắt đầu bay</p>
+            <p className="mt-2 text-sm">{hud.mode === "walking" ? "Nhấn vào màn hình để khóa chuột và đi bộ trên đảo" : "Nhấn vào màn hình để khóa chuột và bắt đầu bay"}</p>
             <p className="mt-3 text-xs leading-5 text-slate-600">
               Chuột lái · W/S ga · A/D nghiêng · Space tăng tốc · Shift lướt nhanh
               <br />
-              E/Q nâng hạ · C camera gần/xa · R về điểm xuất phát · Esc thoát khóa chuột
+              E/Q nâng hạ · F đáp/cất cánh · C camera gần/xa · R về điểm xuất phát · Esc thoát khóa chuột
             </p>
           </div>
         </div>
