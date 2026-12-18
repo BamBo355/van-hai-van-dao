@@ -102,8 +102,18 @@ export default function PlayPage() {
         </div>
       )}
       {hud.dialog && (
-        <div className="pointer-events-none absolute bottom-24 left-1/2 w-[min(560px,92vw)] -translate-x-1/2 rounded-2xl bg-white/92 px-6 py-5 shadow-lg">
-          <p className="font-bold text-teal-900">Trưởng thôn Thanh Khê</p>
+        <div className="absolute bottom-24 left-1/2 w-[min(520px,92vw)] -translate-x-1/2 rounded-2xl border border-teal-900/10 bg-white px-6 py-4 shadow-xl">
+          <div className="flex items-start justify-between gap-4">
+            <p className="font-bold text-teal-900">Trưởng thôn Thanh Khê</p>
+            <button
+              type="button"
+              aria-label="Đóng thoại"
+              onClick={() => window.dispatchEvent(new Event("van-hai:close-dialog"))}
+              className="pointer-events-auto -mr-2 -mt-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-sm font-semibold text-slate-600 hover:bg-slate-200"
+            >
+              ✕
+            </button>
+          </div>
           <p className="mt-2 text-sm leading-6">
             Đạo hữu ngự kiếm tới được Thanh Khê Thôn, quả là có duyên. Thôn ta nằm giữa Biển Mây, dân làng sống
             nhờ linh khí quanh đảo, dạo này yêu thú quanh vùng bỗng nhiều hơn trước.
@@ -112,14 +122,14 @@ export default function PlayPage() {
             <span className="font-semibold">Nhiệm vụ đầu tiên:</span> bay một vòng quanh đảo, ghi nhớ vị trí bãi
             đáp và cổng đá, rồi quay lại gặp ta. Tu hành bắt đầu từ việc hiểu rõ nơi mình đứng.
           </p>
-          <p className="mt-3 text-xs text-slate-500">E hoặc Enter — đóng thoại</p>
+          <p className="mt-3 text-xs text-slate-500">E, Enter hoặc nút ✕ — đóng thoại</p>
         </div>
       )}
       {!hud.locked && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="rounded-2xl bg-white/85 px-8 py-6 text-center shadow-lg">
             <p className="text-xl font-bold">Ngự kiếm qua Biển Mây</p>
-            <p className="mt-2 text-sm">{hud.mode === "walking" ? "Nhấn vào màn hình để khóa chuột và đi bộ trên đảo" : "Nhấn vào màn hình để khóa chuột và bắt đầu bay"}</p>
+            <p className="mt-2 text-sm">{hud.mode !== "flying" ? "Nhấn vào màn hình để khóa chuột và đi bộ trên đảo" : "Nhấn vào màn hình để khóa chuột và bắt đầu bay"}</p>
             <p className="mt-3 text-xs leading-5 text-slate-600">
               Chuột lái · W/S ga · A/D nghiêng · Space tăng tốc · Shift lướt nhanh
               <br />

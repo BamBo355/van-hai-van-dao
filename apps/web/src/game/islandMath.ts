@@ -19,6 +19,13 @@ export const ISLAND = {
   walkSpeed: 5.5,
   walkMargin: 1.5,
   talkRadius: 4.5,
+  /** Đánh bóng TASK-009: đáp lerp + cooldown prompt + prompt cất cánh + biển tên. */
+  landingDuration: 0.8,
+  landPromptCooldown: 2,
+  landPromptRearmDistance: 20,
+  takeOffPromptRadius: 6,
+  signFadeNear: 18,
+  signFadeFar: 34,
 } as const;
 
 export interface Vec3Like {
@@ -62,6 +69,46 @@ export function nearNpc(position: Vec3Like): boolean {
 }
 
 /** Cất cánh chỉ từ trạng thái đi bộ trên đảo. */
-export function canTakeOff(mode: "flying" | "walking"): boolean {
+export function canTakeOff(mode: "flying" | "walking" | "landing"): boolean {
   return mode === "walking";
+}
+
+/** Ease đáp: nhanh lúc đầu, chậm dần khi chạm bãi. */
+export function easeOutCubic(t: number): number {
+  const clamped = Math.min(1, Math.max(0, t));
+  return 1 - (1 - clamped) ** 3;
+}
+
+/** Vị trí trong lúc đáp: lerp từ điểm bấm F về tâm bãi đáp, t 0..1. */
+export function landingPosition(from: Vec3Like, t: number): Vec3Like {
+  const k = easeOutCubic(t);
+  return {
+    x: from.x + (ISLAND.padX - from.x) * k,
+    y: from.y + (ISLAND.surfaceY - from.y) * k,
+    z: from.z + (ISLAND.padZ - from.z) * k,
+  };
+}
+
+/**
+ * Prompt đáp chỉ hiện khi đủ điều kiện đáp, hết cooldown sau cất cánh
+ * và đã rời xa bãi (>20m) ít nhất một lần kể từ lần cất cánh gần nhất.
+ */
+export function shouldShowLandPrompt(input: {
+  canLandNow: boolean;
+  cooldownRemaining: number;
+  armed: boolean;
+}): boolean {
+  return input.canLandNow && input.cooldownRemaining <= 0 && input.armed;
+}
+
+/** Prompt cất cánh chỉ hiện khi đứng gần bãi đáp. */
+export function nearPad(position: Vec3Like): boolean {
+  return distanceXZ(position.x, position.z, ISLAND.padX, ISLAND.padZ) <= ISLAND.takeOffPromptRadius;
+}
+
+/** Biển tên 3D mờ dần khi camera quá gần, tránh chữ phóng to cắt mép màn hình. */
+export function signOpacity(distance: number): number {
+  if (distance <= ISLAND.signFadeNear) return 0;
+  if (distance >= ISLAND.signFadeFar) return 1;
+  return (distance - ISLAND.signFadeNear) / (ISLAND.signFadeFar - ISLAND.signFadeNear);
 }

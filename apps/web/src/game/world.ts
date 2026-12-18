@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ISLAND } from "./islandMath";
+import { ISLAND, signOpacity } from "./islandMath";
 
 /** Biển mây tái sử dụng quanh người chơi + đảo placeholder + hạt gió. */
 export interface World {
@@ -227,6 +227,10 @@ export function createWorld(scene: THREE.Scene): World {
     wind.position.copy(playerPos);
     windGeometry.attributes.position!.needsUpdate = true;
     beacon.rotation.y += dt * 0.6;
+    const signDist = playerPos.distanceTo(sign.position);
+    const signMaterial = sign.material as THREE.SpriteMaterial;
+    signMaterial.opacity = signOpacity(signDist);
+    sign.visible = signMaterial.opacity > 0.02;
     npc.position.y = ISLAND.surfaceY + Math.sin(performance.now() / 600) * 0.05;
     const windMaterial = wind.material as THREE.PointsMaterial;
     windMaterial.opacity = Math.min(0.85, velocity.length() / 45);
