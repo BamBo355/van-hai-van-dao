@@ -5,27 +5,45 @@ import { Client } from "@colyseus/sdk";
 import { createScene } from "@/game/createScene";
 import { useHudStore } from "@/hud/store";
 
+const COMPASS_POINTS: Record<number, string> = { 0: "B", 45: "ĐB", 90: "Đ", 135: "ĐN", 180: "N", 225: "TN", 270: "T", 315: "TB" };
+
+function Compass({ heading }: { heading: number }) {
+  const ticks = [];
+  for (let deg = -90; deg <= 90; deg += 15) {
+    const value = ((heading + deg) % 360 + 360) % 360;
+    const snapped = Math.round(value / 15) * 15 % 360;
+    ticks.push(
+      <span key={deg} className="inline-block w-12 text-center">
+        {COMPASS_POINTS[snapped] ?? snapped}
+      </span>,
+    );
+  }
+  return (
+    <div className="pointer-events-none absolute left-1/2 top-4 -translate-x-1/2 rounded-xl bg-white/75 px-3 py-2 text-center text-sm shadow">
+      <div className="whitespace-nowrap font-medium">{ticks}</div>
+      <div className="text-xs text-slate-600">{heading}°</div>
+    </div>
+  );
+}
+
 export default function PlayPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const connection = useHudStore((state) => state.connection);
-  const location = useHudStore((state) => state.location);
-  const setConnection = useHudStore((state) => state.setConnection);
+  const hud = useHudStore();
 
   useEffect(() => {
     if (!canvasRef.current) return;
-    return createScene(canvasRef.current);
+    const { setFlight, setLocked } = useHudStore.getState();
+    return createScene(canvasRef.current, setFlight, setLocked);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
+    const { setConnection } = useHudStore.getState();
     setConnection("connecting");
     const endpoint = process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? "ws://localhost:2567";
     new Client(endpoint)
       .joinOrCreate("lobby")
       .then((room) => {
-        // Đăng ký handler welcome trước nhánh cancelled: StrictMode mount hai
-        // lần, room đầu bị hủy vẫn nhận welcome và SDK sẽ cảnh báo
-        // onMessage chưa đăng ký nếu không có handler.
         room.onMessage("welcome", () => {
           if (!cancelled) setConnection("online");
         });
@@ -41,18 +59,56 @@ export default function PlayPage() {
     return () => {
       cancelled = true;
     };
-  }, [setConnection]);
+  }, []);
 
   return (
     <main className="relative h-screen w-screen overflow-hidden">
       <canvas ref={canvasRef} className="block h-full w-full" />
-      <div className="absolute left-4 top-4 rounded-xl bg-white/80 px-4 py-3 text-sm shadow">
-        <p className="font-semibold">{location}</p>
+      <div className="pointer-events-none absolute left-4 top-4 rounded-xl bg-white/80 px-4 py-3 text-sm shadow">
+        <p className="font-semibold">{hud.location}</p>
         <p>
           Máy chủ:{" "}
-          {connection === "online" ? "đã kết nối" : connection === "connecting" ? "đang kết nối…" : "chưa kết nối"}
+          {hud.connection === "online" ? "đã kết nối" : hud.connection === "connecting" ? "đang kết nối…" : "chưa kết nối"}
         </p>
+        <p className="mt-1 text-teal-800">
+          ◆ {hud.targetName} · {hud.targetDistance} m
+        </p>
+        {hud.boundary && <p className="mt-1 font-medium text-amber-700">Sắp tới biên Biển Mây, kiếm tự lái về trung tâm</p>}
       </div>
+      <Compass heading={hud.heading} />
+      <div className="pointer-events-none absolute bottom-4 left-1/2 flex -translate-x-1/2 items-end gap-6 rounded-xl bg-white/80 px-5 py-3 text-center shadow">
+        <div>
+          <p className="text-2xl font-bold">{hud.speedKmh}</p>
+          <p className="text-xs text-slate-600">km/h</p>
+        </div>
+        <div>
+          <p className="text-2xl font-bold">{hud.altitude}</p>
+          <p className="text-xs text-slate-600">m độ cao</p>
+        </div>
+        <div>
+          <p className="text-2xl font-bold">{hud.distanceKm.toFixed(2)}</p>
+          <p className="text-xs text-slate-600">km đã bay</p>
+        </div>
+        <div className="w-32">
+          <div className="h-2.5 overflow-hidden rounded bg-slate-300">
+            <div className="h-full bg-teal-500 transition-[width] duration-100" style={{ width: `${hud.boost * 100}%` }} />
+          </div>
+          <p className="mt-1 text-xs text-slate-600">Boost (Space)</p>
+        </div>
+      </div>
+      {!hud.locked && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="rounded-2xl bg-white/85 px-8 py-6 text-center shadow-lg">
+            <p className="text-xl font-bold">Ngự kiếm qua Biển Mây</p>
+            <p className="mt-2 text-sm">Nhấn vào màn hình để khóa chuột và bắt đầu bay</p>
+            <p className="mt-3 text-xs leading-5 text-slate-600">
+              Chuột lái · W/S ga · A/D nghiêng · Space boost · Shift dash
+              <br />
+              E/Q nâng hạ · C camera gần/xa · R về điểm xuất phát · Esc thoát khóa chuột
+            </p>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

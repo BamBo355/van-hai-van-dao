@@ -1,74 +1,187 @@
 import * as THREE from "three";
+import { CameraRig } from "./cameraRig";
+import { flightConfig } from "./flightConfig";
+import {
+  bankFromTurnRate,
+  clamp,
+  clampAltitude,
+  clampPitch,
+  damp,
+  headingDegrees,
+  shortestAngleDelta,
+  softBoundaryStrength,
+  stepSpeed,
+} from "./flightMath";
+import { createInput } from "./input";
+import { createPlayer } from "./player";
+import { createWorld } from "./world";
 
-/** Cảnh placeholder: bầu trời, sương và mây instanced. Gameplay thật ở task sau. */
-export function createScene(canvas: HTMLCanvasElement): () => void {
+export interface FlightHudSnapshot {
+  speedKmh: number;
+  altitude: number;
+  heading: number;
+  distanceKm: number;
+  boost: number;
+  boundary: boolean;
+  targetName: string;
+  targetDistance: number;
+}
+
+const START = new THREE.Vector3(0, 20, 40);
+
+/**
+ * Prototype cảm giác bay TASK-006: ngự kiếm qua biển mây.
+ * Mọi trạng thái bay nằm trong vòng lặp này, HUD nhận snapshot tiết lưu.
+ */
+export function createScene(
+  canvas: HTMLCanvasElement,
+  onHud: (snapshot: FlightHudSnapshot) => void,
+  onLockChange: (locked: boolean) => void,
+): () => void {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xbfd9e8);
-  scene.fog = new THREE.Fog(0xdfeef5, 40, 160);
-
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
-  camera.position.set(0, 6, 26);
-  camera.lookAt(0, 2, 0);
-
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8fb8c9, 1.1));
-  const sun = new THREE.DirectionalLight(0xfff2d9, 1.6);
-  sun.position.set(20, 30, 10);
-  scene.add(sun);
-
-  const cloudGeometry = new THREE.SphereGeometry(1, 12, 10);
-  const cloudMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
-  const clouds = new THREE.InstancedMesh(cloudGeometry, cloudMaterial, 160);
-  const matrix = new THREE.Matrix4();
-  for (let i = 0; i < 160; i += 1) {
-    const x = (Math.random() - 0.5) * 160;
-    const y = -4 + Math.random() * 5;
-    const z = -Math.random() * 140;
-    const scale = 2.5 + Math.random() * 5;
-    matrix.makeScale(scale, scale * 0.35, scale);
-    matrix.setPosition(x, y, z);
-    clouds.setMatrixAt(i, matrix);
-  }
-  scene.add(clouds);
-
-  const island = new THREE.Mesh(
-    new THREE.ConeGeometry(6, 9, 7),
-    new THREE.MeshStandardMaterial({ color: 0x7fae8e, roughness: 0.9 }),
-  );
-  island.rotation.x = Math.PI;
-  island.position.set(0, 3, -34);
-  scene.add(island);
+  const world = createWorld(scene);
+  const player = createPlayer(scene);
+  const rig = new CameraRig();
+  const input = createInput(canvas, onLockChange);
 
   const resize = () => {
     const { clientWidth, clientHeight } = canvas;
     renderer.setSize(clientWidth, clientHeight, false);
-    camera.aspect = clientWidth / Math.max(clientHeight, 1);
-    camera.updateProjectionMatrix();
+    rig.camera.aspect = clientWidth / Math.max(clientHeight, 1);
+    rig.camera.updateProjectionMatrix();
   };
   resize();
   window.addEventListener("resize", resize);
 
+  const position = START.clone();
+  let theta = 0;
+  let thetaTarget = 0;
+  let pitch = 0;
+  let pitchTarget = 0;
+  let bank = 0;
+  let throttle = 0.45;
+  let speed: number = flightConfig.minSpeed;
+  let verticalVelocity = 0;
+  let boostEnergy = 1;
+  let dashTimer = 0;
+  let dashCooldown = 0;
+  let distanceKm = 0;
+  let hudTimer = 0;
+  let cameraKeyWasDown = false;
+  let resetKeyWasDown = false;
+  const velocity = new THREE.Vector3();
+  const tailWorld = new THREE.Vector3();
+
   let frame = 0;
   const timer = new THREE.Timer();
+  timer.update();
   const animate = () => {
     frame = requestAnimationFrame(animate);
     timer.update();
-    const t = timer.getElapsed();
-    camera.position.x = Math.sin(t * 0.08) * 4;
-    camera.lookAt(0, 2, -20);
-    renderer.render(scene, camera);
+    const dt = Math.min(timer.getDelta(), 0.05);
+    const elapsed = timer.getElapsed();
+    const keys = input.keys;
+
+    thetaTarget += input.mouseDX * flightConfig.mouseSensitivity;
+    pitchTarget = clampPitch(pitchTarget - input.mouseDY * flightConfig.mouseSensitivity);
+    input.mouseDX = 0;
+    input.mouseDY = 0;
+    if (keys.has("KeyA")) thetaTarget -= flightConfig.keyTurnRate * dt;
+    if (keys.has("KeyD")) thetaTarget += flightConfig.keyTurnRate * dt;
+
+    const distCenter = Math.hypot(position.x, position.z);
+    const boundaryStrength = softBoundaryStrength(distCenter);
+    if (boundaryStrength > 0) {
+      const homeTheta = Math.atan2(-position.x, position.z);
+      thetaTarget += shortestAngleDelta(thetaTarget, homeTheta) * boundaryStrength * dt * 1.6;
+    }
+
+    const prevTheta = theta;
+    theta = damp(theta, theta + shortestAngleDelta(theta, thetaTarget), flightConfig.steerDamp, dt);
+    pitch = damp(pitch, pitchTarget, flightConfig.steerDamp, dt);
+    const turnRate = dt > 0 ? shortestAngleDelta(prevTheta, theta) / dt : 0;
+    const bankInput = (keys.has("KeyA") ? 0.45 : 0) + (keys.has("KeyD") ? -0.45 : 0);
+    bank = damp(bank, clamp(bankFromTurnRate(turnRate) + bankInput, -flightConfig.maxBank, flightConfig.maxBank), flightConfig.bankDamp, dt);
+
+    if (keys.has("KeyW")) throttle = clamp(throttle + flightConfig.throttleRate * dt, 0, 1);
+    if (keys.has("KeyS")) throttle = clamp(throttle - flightConfig.throttleRate * dt, 0, 1);
+    const boosting = keys.has("Space") && boostEnergy > 0.02;
+    boostEnergy = clamp(boostEnergy + (boosting ? -flightConfig.boostDrain : flightConfig.boostRegen) * dt, 0, 1);
+    dashCooldown = Math.max(0, dashCooldown - dt);
+    if ((keys.has("ShiftLeft") || keys.has("ShiftRight")) && dashCooldown === 0) {
+      dashTimer = 0.45;
+      dashCooldown = flightConfig.dashCooldown;
+    }
+    dashTimer = Math.max(0, dashTimer - dt);
+    const cruiseTarget = flightConfig.minSpeed + (flightConfig.cruiseSpeed - flightConfig.minSpeed) * throttle;
+    const targetSpeed = (boosting ? flightConfig.boostSpeed : cruiseTarget) + (dashTimer > 0 ? flightConfig.dashImpulse : 0);
+    speed = stepSpeed(speed, targetSpeed, dt);
+
+    const verticalTarget = (keys.has("KeyE") ? flightConfig.verticalSpeed : 0) + (keys.has("KeyQ") ? -flightConfig.verticalSpeed : 0);
+    verticalVelocity = damp(verticalVelocity, verticalTarget, flightConfig.verticalDamp, dt);
+
+    const cameraKey = keys.has("KeyC");
+    if (cameraKey && !cameraKeyWasDown) rig.far = !rig.far;
+    cameraKeyWasDown = cameraKey;
+    const resetKey = keys.has("KeyR");
+    if (resetKey && !resetKeyWasDown) {
+      position.copy(START);
+      theta = thetaTarget = 0;
+      pitch = pitchTarget = 0;
+      speed = flightConfig.minSpeed;
+    }
+    resetKeyWasDown = resetKey;
+
+    velocity.set(Math.sin(theta) * Math.cos(pitch), Math.sin(pitch), -Math.cos(theta) * Math.cos(pitch)).multiplyScalar(speed);
+    velocity.y += verticalVelocity;
+    position.addScaledVector(velocity, dt);
+    position.y = clampAltitude(position.y);
+    distanceKm += (speed * dt) / 1000;
+
+    player.group.position.copy(position);
+    player.group.rotation.y = -theta;
+    player.group.rotation.x = -pitch;
+    player.group.rotation.z = bank;
+    player.scarf.rotation.x = -0.25 - speed / 60 + Math.sin(elapsed * 9) * 0.12 * (speed / flightConfig.cruiseSpeed);
+
+    const positions = player.trailPositions;
+    positions.copyWithin(0, 3);
+    tailWorld.set(0, 0, 1.6).applyEuler(player.group.rotation).add(position);
+    positions[positions.length - 3] = tailWorld.x;
+    positions[positions.length - 2] = tailWorld.y;
+    positions[positions.length - 1] = tailWorld.z;
+    player.trail.geometry.attributes.position!.needsUpdate = true;
+    (player.trail.material as THREE.PointsMaterial).opacity = clamp(speed / flightConfig.boostSpeed, 0.15, 0.85);
+
+    world.update(position, velocity, dt);
+    rig.update(position, theta, pitch, bank, speed / flightConfig.boostSpeed, dt);
+
+    hudTimer -= dt;
+    if (hudTimer <= 0) {
+      hudTimer = flightConfig.hudInterval;
+      onHud({
+        speedKmh: Math.round(speed * 3.6),
+        altitude: Math.round(position.y),
+        heading: Math.round(headingDegrees(theta)),
+        distanceKm: Math.round(distanceKm * 100) / 100,
+        boost: Math.round(boostEnergy * 100) / 100,
+        boundary: boundaryStrength > 0,
+        targetName: world.targetName,
+        targetDistance: Math.round(position.distanceTo(world.targetIsland)),
+      });
+    }
+    renderer.render(scene, rig.camera);
   };
   animate();
 
   return () => {
     cancelAnimationFrame(frame);
     window.removeEventListener("resize", resize);
-    cloudGeometry.dispose();
-    cloudMaterial.dispose();
-    island.geometry.dispose();
-    (island.material as THREE.Material).dispose();
+    input.dispose();
+    player.dispose();
+    world.dispose();
     renderer.dispose();
   };
 }
