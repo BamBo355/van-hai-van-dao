@@ -9,12 +9,12 @@ const COMPASS_POINTS: Record<number, string> = { 0: "B", 45: "ĐB", 90: "Đ", 13
 
 function Compass({ heading }: { heading: number }) {
   const ticks = [];
-  for (let deg = -90; deg <= 90; deg += 15) {
+  for (let deg = -60; deg <= 60; deg += 15) {
     const value = ((heading + deg) % 360 + 360) % 360;
     const snapped = Math.round(value / 15) * 15 % 360;
     ticks.push(
-      <span key={deg} className="inline-block w-12 text-center">
-        {COMPASS_POINTS[snapped] ?? snapped}
+      <span key={deg} className="inline-block w-7 text-center">
+        {COMPASS_POINTS[snapped] ?? "·"}
       </span>,
     );
   }
@@ -64,19 +64,19 @@ export default function PlayPage() {
   return (
     <main className="relative h-screen w-screen overflow-hidden">
       <canvas ref={canvasRef} className="block h-full w-full" />
-      <div className="pointer-events-none absolute left-4 top-4 rounded-xl bg-white/80 px-4 py-3 text-sm shadow">
+      <div className="pointer-events-none absolute left-4 top-4 max-w-[38vw] rounded-xl bg-white/80 px-4 py-3 text-sm shadow">
         <p className="font-semibold">{hud.location}</p>
         <p>
           Máy chủ:{" "}
           {hud.connection === "online" ? "đã kết nối" : hud.connection === "connecting" ? "đang kết nối…" : "chưa kết nối"}
         </p>
-        <p className="mt-1 text-teal-800">
+        <p className="mt-1 whitespace-nowrap text-teal-800">
           ◆ {hud.targetName} · {hud.targetDistance} m
         </p>
         {hud.boundary && <p className="mt-1 font-medium text-amber-700">Sắp tới biên Biển Mây, kiếm tự lái về trung tâm</p>}
       </div>
       <Compass heading={hud.heading} />
-      <div className="pointer-events-none absolute bottom-4 left-1/2 flex -translate-x-1/2 items-end gap-6 rounded-xl bg-white/80 px-5 py-3 text-center shadow">
+      <div className="pointer-events-none absolute bottom-4 left-1/2 flex -translate-x-1/2 items-end gap-4 whitespace-nowrap rounded-xl bg-white/80 px-4 py-3 text-center shadow">
         <div>
           <p className="text-2xl font-bold">{hud.speedKmh}</p>
           <p className="text-xs text-slate-600">km/h</p>
@@ -89,11 +89,11 @@ export default function PlayPage() {
           <p className="text-2xl font-bold">{hud.distanceKm.toFixed(2)}</p>
           <p className="text-xs text-slate-600">km đã bay</p>
         </div>
-        <div className="w-32">
+        <div className="w-28">
           <div className="h-2.5 overflow-hidden rounded bg-slate-300">
             <div className="h-full bg-teal-500 transition-[width] duration-100" style={{ width: `${hud.boost * 100}%` }} />
           </div>
-          <p className="mt-1 text-xs text-slate-600">Boost (Space)</p>
+          <p className="mt-1 text-xs text-slate-600">Tăng tốc (Space)</p>
         </div>
       </div>
       {!hud.locked && (
@@ -102,7 +102,7 @@ export default function PlayPage() {
             <p className="text-xl font-bold">Ngự kiếm qua Biển Mây</p>
             <p className="mt-2 text-sm">Nhấn vào màn hình để khóa chuột và bắt đầu bay</p>
             <p className="mt-3 text-xs leading-5 text-slate-600">
-              Chuột lái · W/S ga · A/D nghiêng · Space boost · Shift dash
+              Chuột lái · W/S ga · A/D nghiêng · Space tăng tốc · Shift lướt nhanh
               <br />
               E/Q nâng hạ · C camera gần/xa · R về điểm xuất phát · Esc thoát khóa chuột
             </p>

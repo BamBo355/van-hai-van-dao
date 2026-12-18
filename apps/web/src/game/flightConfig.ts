@@ -4,7 +4,7 @@ export const flightConfig = {
   minSpeed: 6,
   cruiseSpeed: 28,
   boostSpeed: 48,
-  dashImpulse: 14,
+  dashImpulse: 24,
   /** Quán tính: hệ số giảm chấn mũ cho tốc độ (1/s), lớn = bắt tốc nhanh */
   speedDamp: 0.9,
   throttleRate: 0.55,
@@ -18,20 +18,20 @@ export const flightConfig = {
   bankPerTurnRate: 0.55,
   bankDamp: 5,
   /** Boost: năng lượng 0..1 */
-  boostDrain: 0.45,
-  boostRegen: 0.16,
+  boostDrain: 0.38,
+  boostRegen: 0.22,
   dashCooldown: 2.5,
   /** Nâng/hạ trực tiếp E/Q (m/s) */
   verticalSpeed: 10,
   verticalDamp: 4,
   /** Vùng bay: bán kính mềm + trần/sàn mềm (m) */
   boundaryRadius: 240,
-  boundarySoftStart: 200,
+  boundarySoftStart: 185,
   ceiling: 95,
   floor: 3,
   /** Camera */
-  cameraNear: 9,
-  cameraFar: 16,
+  cameraNear: 7,
+  cameraFar: 24,
   cameraHeight: 3.2,
   cameraDamp: 4.5,
   fovBase: 62,
