@@ -15,6 +15,8 @@ import {
 import { createInput } from "./input";
 import { ISLAND, canLand, canTakeOff, clampToIsland, distanceXZ, landingPosition, nearIsland, nearNpc, nearPad, shouldShowLandPrompt } from "./islandMath";
 import { createPlayer } from "./player";
+import { RemotePlayers, type RemotePlayerSnapshot } from "./remotePlayers";
+import { PRESENCE_SEND_HZ, type PresenceUpdate } from "@van-hai/shared";
 import { createWorld } from "./world";
 
 export interface FlightHudSnapshot {
@@ -38,16 +40,24 @@ const START = new THREE.Vector3(0, 20, 40);
  * Prototype cảm giác bay TASK-006: ngự kiếm qua biển mây.
  * Mọi trạng thái bay nằm trong vòng lặp này, HUD nhận snapshot tiết lưu.
  */
+export interface SceneHandle {
+  dispose: () => void;
+  /** Đồng bộ nhân vật người chơi khác từ state server (TASK-010). */
+  syncRemotePlayers: (snapshots: RemotePlayerSnapshot[]) => void;
+}
+
 export function createScene(
   canvas: HTMLCanvasElement,
   onHud: (snapshot: FlightHudSnapshot) => void,
   onLockChange: (locked: boolean) => void,
-): () => void {
+  onPresence?: (update: PresenceUpdate) => void,
+): SceneHandle {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   const scene = new THREE.Scene();
   const world = createWorld(scene);
   const player = createPlayer(scene);
+  const remotePlayers = new RemotePlayers(scene);
   const rig = new CameraRig();
   const input = createInput(canvas, onLockChange);
 
@@ -74,6 +84,8 @@ export function createScene(
   let dashCooldown = 0;
   let distanceKm = 0;
   let hudTimer = 0;
+  let presenceTimer = 0;
+  let lastSent: PresenceUpdate | null = null;
   let cameraKeyWasDown = false;
   let resetKeyWasDown = false;
   let mode: "flying" | "walking" | "landing" = "flying";
@@ -250,6 +262,25 @@ export function createScene(
 
     world.update(position, velocity, dt);
     rig.update(position, theta, pitch, bank, speed / flightConfig.boostSpeed, dt);
+    remotePlayers.update(Date.now());
+
+    // Gửi vị trí của mình 12 Hz, chỉ khi thay đổi đáng kể (TASK-010).
+    presenceTimer -= dt;
+    if (onPresence && presenceTimer <= 0) {
+      presenceTimer = 1 / PRESENCE_SEND_HZ;
+      const update: PresenceUpdate = {
+        x: position.x, y: position.y, z: position.z,
+        yaw: theta, pitch, bank, mode, speed,
+      };
+      const changed = !lastSent
+        || Math.hypot(update.x - lastSent.x, update.y - lastSent.y, update.z - lastSent.z) > 0.05
+        || Math.abs(update.yaw - lastSent.yaw) > 0.01
+        || update.mode !== lastSent.mode;
+      if (changed) {
+        lastSent = update;
+        onPresence(update);
+      }
+    }
 
     hudTimer -= dt;
     if (hudTimer <= 0) {
@@ -288,13 +319,17 @@ export function createScene(
   };
   animate();
 
-  return () => {
-    cancelAnimationFrame(frame);
-    window.removeEventListener("resize", resize);
-    window.removeEventListener("van-hai:close-dialog", onCloseDialog);
-    input.dispose();
-    player.dispose();
-    world.dispose();
-    renderer.dispose();
+  return {
+    syncRemotePlayers: (snapshots) => remotePlayers.sync(snapshots),
+    dispose: () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("van-hai:close-dialog", onCloseDialog);
+      input.dispose();
+      player.dispose();
+      remotePlayers.dispose();
+      world.dispose();
+      renderer.dispose();
+    },
   };
 }

@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Client } from "@colyseus/sdk";
+import { Client, type Room } from "@colyseus/sdk";
+import { ZONE_ROOM, ZoneState, type PresenceUpdate } from "@van-hai/shared";
 import { createScene } from "@/game/createScene";
+import type { RemotePlayerSnapshot } from "@/game/remotePlayers";
 import { useHudStore } from "@/hud/store";
 
 const COMPASS_POINTS: Record<number, string> = { 0: "B", 45: "ĐB", 90: "Đ", 135: "ĐN", 180: "N", 225: "TN", 270: "T", 315: "TB" };
@@ -32,18 +34,20 @@ export default function PlayPage() {
 
   useEffect(() => {
     if (!canvasRef.current) return;
-    const { setFlight, setLocked } = useHudStore.getState();
-    return createScene(canvasRef.current, setFlight, setLocked);
-  }, []);
-
-  useEffect(() => {
     let cancelled = false;
-    const { setConnection } = useHudStore.getState();
+    let room: Room<unknown, ZoneState> | null = null;
+    const { setFlight, setLocked, setConnection, setZone } = useHudStore.getState();
+    const scene = createScene(canvasRef.current, setFlight, setLocked, (update: PresenceUpdate) => {
+      room?.send("presence", update);
+    });
     setConnection("connecting");
     const endpoint = process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? "ws://localhost:2567";
     new Client(endpoint)
-      .joinOrCreate("lobby")
-      .then((room) => {
+      .joinOrCreate(ZONE_ROOM, {}, ZoneState)
+      .then((joined) => {
+        room = joined as Room<unknown, ZoneState>;
+        // Đăng ký handler ngay, kể cả khi effect đã cleanup (StrictMode):
+        // welcome tới mà chưa có handler sẽ bị SDK cảnh báo.
         room.onMessage("welcome", () => {
           if (!cancelled) setConnection("online");
         });
@@ -52,12 +56,53 @@ export default function PlayPage() {
           return;
         }
         setConnection("online");
+        let known = new Map<string, string>();
+        const seenAt = new Map<string, number>();
+        let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+        const showNotice = (text: string) => {
+          setZone(known.size, text);
+          if (noticeTimer) clearTimeout(noticeTimer);
+          noticeTimer = setTimeout(() => setZone(known.size, null), 4000);
+        };
+        room.onStateChange((state) => {
+          if (cancelled) return;
+          const now = Date.now();
+          const snapshots: RemotePlayerSnapshot[] = [];
+          const current = new Map<string, string>();
+          state.players.forEach((player, sessionId) => {
+            current.set(sessionId, player.name);
+            if (sessionId === room!.sessionId) return;
+            snapshots.push({
+              sessionId,
+              name: player.name,
+              x: player.x, y: player.y, z: player.z,
+              yaw: player.yaw, pitch: player.pitch, bank: player.bank,
+              mode: player.mode === "walking" || player.mode === "landing" ? player.mode : "flying",
+              speed: player.speed,
+              at: now,
+            });
+          });
+          scene.syncRemotePlayers(snapshots);
+          for (const id of current.keys()) if (!seenAt.has(id)) seenAt.set(id, now);
+          const joinedNames = [...current].filter(([id]) => id !== room!.sessionId && !known.has(id)).map(([, name]) => name);
+          // Bỏ qua phiên ma StrictMode mount hai lần: vào rồi rời trong <2s.
+          const leftNames = [...known]
+            .filter(([id]) => id !== room!.sessionId && !current.has(id) && now - (seenAt.get(id) ?? now) > 2000)
+            .map(([, name]) => name);
+          const firstSync = known.size === 0;
+          known = current;
+          if (!firstSync && joinedNames.length > 0) showNotice(`${joinedNames.join(", ")} đã vào zone`);
+          else if (!firstSync && leftNames.length > 0) showNotice(`${leftNames.join(", ")} đã rời zone`);
+          else setZone(known.size, useHudStore.getState().zoneNotice);
+        });
       })
       .catch(() => {
         if (!cancelled) setConnection("offline");
       });
     return () => {
       cancelled = true;
+      void room?.leave();
+      scene.dispose();
     };
   }, []);
 
@@ -70,6 +115,8 @@ export default function PlayPage() {
           Máy chủ:{" "}
           {hud.connection === "online" ? "đã kết nối" : hud.connection === "connecting" ? "đang kết nối…" : "chưa kết nối"}
         </p>
+        {hud.connection === "online" && <p className="whitespace-nowrap">Đạo hữu trong zone: {hud.zoneCount}</p>}
+        {hud.zoneNotice && <p className="whitespace-nowrap text-teal-700">{hud.zoneNotice}</p>}
         <p className="mt-1 whitespace-nowrap text-teal-800">
           ◆ {hud.targetName} · {hud.targetDistance} m
         </p>

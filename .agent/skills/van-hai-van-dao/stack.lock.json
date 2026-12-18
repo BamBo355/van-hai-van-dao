@@ -25,7 +25,8 @@
   ],
   "notes": [
     "Scaffold 2026-12-18 (TASK-004, ADR-0001): Next 16.5.3 + Drizzle approved by owner; TypeScript 5.9.3 because 7.x exceeds typescript-eslint peer <6.1.0.",
-    "After scaffold merge, package.json and package-lock.json are the source of truth."
+    "After scaffold merge, package.json and package-lock.json are the source of truth.",
+    " TASK-010 (2026-12-19): @colyseus/schema 5.0.53 pin exact làm dependency trực tiếp cho đồng bộ zone (kế hoạch đã duyệt), bản vốn có gián tiếp qua colyseus 0.18.12."
   ],
   "requiredExactPinsAfterScaffold": [
     "next",
@@ -38,7 +39,8 @@
     "tailwindcss",
     "typescript",
     "drizzle-orm",
-    "drizzle-kit"
+    "drizzle-kit",
+    "@colyseus/schema"
   ],
   "runtime": {
     "lockfile": "package-lock.json",
