@@ -13,7 +13,7 @@ import {
   stepSpeed,
 } from "./flightMath";
 import { createInput } from "./input";
-import { ISLAND, canLand, canTakeOff, clampToIsland, nearIsland, nearNpc } from "./islandMath";
+import { ISLAND, canLand, canTakeOff, clampToIsland, distanceXZ, landingPosition, nearIsland, nearNpc, nearPad, shouldShowLandPrompt } from "./islandMath";
 import { createPlayer } from "./player";
 import { createWorld } from "./world";
 
@@ -26,7 +26,7 @@ export interface FlightHudSnapshot {
   boundary: boolean;
   targetName: string;
   targetDistance: number;
-  mode: "flying" | "walking";
+  mode: "flying" | "walking" | "landing";
   prompt: string | null;
   dialog: boolean;
   location: string;
@@ -76,7 +76,11 @@ export function createScene(
   let hudTimer = 0;
   let cameraKeyWasDown = false;
   let resetKeyWasDown = false;
-  let mode: "flying" | "walking" = "flying";
+  let mode: "flying" | "walking" | "landing" = "flying";
+  let landingT = 0;
+  const landingFrom = new THREE.Vector3();
+  let landPromptCooldown = 0;
+  let landPromptArmed = true;
   let dialog = false;
   const keyEdge = new Map<string, boolean>();
   const pressed = (code: string): boolean => {
@@ -85,8 +89,8 @@ export function createScene(
     keyEdge.set(code, down);
     return down && !was;
   };
-  // Hỗ trợ QA headless: ?debug=landed|dialog bắt đầu ngay trên đảo.
-  const debug = new URLSearchParams(window.location.search).get("debug");
+  // Hỗ trợ QA headless: ?debug=landed|dialog, chỉ ở development (TASK-009).
+  const debug = process.env.NODE_ENV === "development" ? new URLSearchParams(window.location.search).get("debug") : null;
   if (debug === "landed" || debug === "dialog") {
     mode = "walking";
     position.set(ISLAND.padX, ISLAND.surfaceY, ISLAND.padZ + 2);
@@ -97,6 +101,8 @@ export function createScene(
       dialog = true;
     }
   }
+  const onCloseDialog = () => { dialog = false; };
+  window.addEventListener("van-hai:close-dialog", onCloseDialog);
   const velocity = new THREE.Vector3();
   const tailWorld = new THREE.Vector3();
 
@@ -109,19 +115,20 @@ export function createScene(
     const dt = Math.min(timer.getDelta(), 0.05);
     const elapsed = timer.getElapsed();
     const keys = input.keys;
+    landPromptCooldown = Math.max(0, landPromptCooldown - dt);
+    if (distanceXZ(position.x, position.z, ISLAND.padX, ISLAND.padZ) > ISLAND.landPromptRearmDistance) landPromptArmed = true;
 
     // Tương tác đảo: F đáp/cất cánh, E nói chuyện/đóng thoại (TASK-008).
     if (pressed("KeyF")) {
-      if (mode === "flying" && canLand(position, speed)) {
-        mode = "walking";
+      if (mode === "flying" && canLand(position, speed) && shouldShowLandPrompt({ canLandNow: true, cooldownRemaining: landPromptCooldown, armed: landPromptArmed })) {
+        mode = "landing";
+        landingT = 0;
+        landingFrom.copy(position);
         dialog = false;
-        position.set(ISLAND.padX, ISLAND.surfaceY, ISLAND.padZ);
-        pitch = pitchTarget = 0;
-        bank = 0;
-        speed = 0;
-        player.setWalking(true);
       } else if (canTakeOff(mode) && !dialog) {
         mode = "flying";
+        landPromptCooldown = ISLAND.landPromptCooldown;
+        landPromptArmed = false;
         position.y = ISLAND.surfaceY + 2.5;
         speed = flightConfig.minSpeed;
         throttle = 0.45;
@@ -135,8 +142,10 @@ export function createScene(
     }
     if (pressed("Enter") && dialog) dialog = false;
 
-    thetaTarget += input.mouseDX * flightConfig.mouseSensitivity;
-    pitchTarget = clampPitch(pitchTarget - input.mouseDY * flightConfig.mouseSensitivity);
+    if (mode !== "landing") {
+      thetaTarget += input.mouseDX * flightConfig.mouseSensitivity;
+      pitchTarget = clampPitch(pitchTarget - input.mouseDY * flightConfig.mouseSensitivity);
+    }
     input.mouseDX = 0;
     input.mouseDY = 0;
     if (mode === "flying" && keys.has("KeyA")) thetaTarget -= flightConfig.keyTurnRate * dt;
@@ -188,7 +197,20 @@ export function createScene(
     }
     resetKeyWasDown = resetKey;
 
-    if (mode === "flying") {
+    if (mode === "landing") {
+      landingT = Math.min(1, landingT + dt / ISLAND.landingDuration);
+      const landed = landingPosition(landingFrom, landingT);
+      position.set(landed.x, landed.y, landed.z);
+      pitch = pitchTarget = damp(pitch, 0, 6, dt);
+      bank = damp(bank, 0, 6, dt);
+      speed = speed * (1 - landingT);
+      velocity.set(0, 0, 0);
+      if (landingT >= 1) {
+        mode = "walking";
+        speed = 0;
+        player.setWalking(true);
+      }
+    } else if (mode === "flying") {
       velocity.set(Math.sin(theta) * Math.cos(pitch), Math.sin(pitch), -Math.cos(theta) * Math.cos(pitch)).multiplyScalar(speed);
       velocity.y += verticalVelocity;
       position.addScaledVector(velocity, dt);
@@ -224,7 +246,7 @@ export function createScene(
     positions[positions.length - 2] = tailWorld.y;
     positions[positions.length - 1] = tailWorld.z;
     player.trail.geometry.attributes.position!.needsUpdate = true;
-    (player.trail.material as THREE.PointsMaterial).opacity = mode === "flying" ? clamp(speed / flightConfig.boostSpeed, 0.15, 0.85) : 0;
+    (player.trail.material as THREE.PointsMaterial).opacity = mode !== "walking" ? clamp(speed / flightConfig.boostSpeed, 0.15, 0.85) : 0;
 
     world.update(position, velocity, dt);
     rig.update(position, theta, pitch, bank, speed / flightConfig.boostSpeed, dt);
@@ -243,19 +265,23 @@ export function createScene(
         targetDistance: Math.round(position.distanceTo(world.targetIsland)),
         mode,
         dialog,
-        location: mode === "walking" ? ISLAND.name : "Biển Mây",
+        location: mode === "flying" ? "Biển Mây" : ISLAND.name,
         prompt:
-          mode === "flying"
-            ? canLand(position, speed)
-              ? "F — Đáp xuống Thanh Khê Đảo"
-              : nearIsland(position)
-                ? "Giảm tốc (S) và hạ thấp (Q) để đáp xuống đảo"
-                : null
-            : dialog
-              ? null
-              : nearNpc(position)
-                ? `E — Nói chuyện với ${ISLAND.npcName}`
-                : "F — Cất cánh",
+          mode === "landing"
+            ? "Đang đáp xuống Thanh Khê Đảo…"
+            : mode === "flying"
+              ? shouldShowLandPrompt({ canLandNow: canLand(position, speed), cooldownRemaining: landPromptCooldown, armed: landPromptArmed })
+                ? "F — Đáp xuống Thanh Khê Đảo"
+                : nearIsland(position) && landPromptArmed
+                  ? "Giảm tốc (S) và hạ thấp (Q) để đáp xuống đảo"
+                  : null
+              : dialog
+                ? null
+                : nearNpc(position)
+                  ? `E — Nói chuyện với ${ISLAND.npcName}`
+                  : nearPad(position)
+                    ? "F — Cất cánh"
+                    : null,
       });
     }
     renderer.render(scene, rig.camera);
@@ -265,6 +291,7 @@ export function createScene(
   return () => {
     cancelAnimationFrame(frame);
     window.removeEventListener("resize", resize);
+    window.removeEventListener("van-hai:close-dialog", onCloseDialog);
     input.dispose();
     player.dispose();
     world.dispose();
