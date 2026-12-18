@@ -2,9 +2,11 @@
   "baseline": {
     "colyseusLine": "0.18",
     "language": "TypeScript strict",
-    "next": "16.5.2",
+    "next": "16.5.3",
     "tailwindLine": "4",
-    "three": "0.187.0"
+    "three": "0.187.0",
+    "orm": "drizzle-orm 0.45.4",
+    "typescript": "5.9.3"
   },
   "forbiddenDependencies": [
     "babylonjs",
@@ -22,7 +24,7 @@
     "bun.lock"
   ],
   "notes": [
-    "Baseline checked on 2026-12-17. At scaffold time, verify current stable versions, install exact pins, and update this file plus package-lock.json in the same PR.",
+    "Scaffold 2026-12-18 (TASK-004, ADR-0001): Next 16.5.3 + Drizzle approved by owner; TypeScript 5.9.3 because 7.x exceeds typescript-eslint peer <6.1.0.",
     "After scaffold merge, package.json and package-lock.json are the source of truth."
   ],
   "requiredExactPinsAfterScaffold": [
@@ -34,12 +36,15 @@
     "@colyseus/sdk",
     "zustand",
     "tailwindcss",
-    "typescript"
+    "typescript",
+    "drizzle-orm",
+    "drizzle-kit"
   ],
   "runtime": {
     "lockfile": "package-lock.json",
     "nodeMajor": 24,
-    "packageManager": "npm"
+    "packageManager": "npm",
+    "packageManagerVersion": "11.17.0"
   },
   "skill": {
     "name": "van-hai-van-dao",

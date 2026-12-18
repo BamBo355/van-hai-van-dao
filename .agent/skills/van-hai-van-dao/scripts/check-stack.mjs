@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +25,27 @@ if (!existsSync(packageJsonPath)) {
 } else {
   const pkg = JSON.parse(readFileSync(packageJsonPath, "utf8"));
   const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
+  for (const group of ["apps", "packages"]) {
+    const groupDir = join(repoRoot, group);
+    if (!existsSync(groupDir)) continue;
+    for (const entry of readdirSync(groupDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const wsPath = join(groupDir, entry.name, "package.json");
+      if (!existsSync(wsPath)) continue;
+      const ws = JSON.parse(readFileSync(wsPath, "utf8"));
+      Object.assign(deps, ws.dependencies ?? {}, ws.devDependencies ?? {});
+    }
+  }
+  const expectedPm = `npm@${lock.runtime.packageManagerVersion}`;
+  if (lock.runtime.packageManagerVersion && pkg.packageManager !== expectedPm) {
+    errors.push(`packageManager must be ${expectedPm}, found ${pkg.packageManager ?? "(missing)"}.`);
+  }
+  for (const [name, version] of Object.entries(deps)) {
+    if (version === "*") continue; // workspace nội bộ
+    if (/^[~^><=]/.test(version) || version === "latest") {
+      errors.push(`${name} must be exact-pinned, found ${version}.`);
+    }
+  }
 
   for (const name of lock.forbiddenDependencies) {
     if (deps[name]) errors.push(`Forbidden dependency: ${name}@${deps[name]}`);

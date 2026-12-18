@@ -4,7 +4,7 @@ Game online tu tiên/tiên hiệp 3D trên trình duyệt: ngự kiếm trên bi
 
 ## Trạng thái
 
-Dự án đang ở giai đoạn bootstrap. Repo hiện chứa skill dùng chung, lộ trình sản xuất và giao thức phối hợp ba agent. Code game sẽ được scaffold ở task riêng sau khi bootstrap được duyệt.
+Dự án đã scaffold monorepo (TASK-004): web Next.js, game server Colyseus, shared protocol và game-data mẫu chạy được đầu-cuối tối thiểu. Gameplay thật (bay, combat, tông môn) thuộc các task tiếp theo.
 
 ## Ba trụ cột trải nghiệm
 
@@ -31,8 +31,24 @@ Dự án được triển khai bởi Nexus (`nexus-muse`), Linh Nhãn (`linh-nha
 - Giao thức phối hợp: `docs/COLLABORATION.md`
 - Luật cho agent: `AGENTS.md`
 
-## Kiểm tra stack
+## Chạy dev
+
+Yêu cầu Node.js 24 LTS và npm 11.17.0 (pin trong `packageManager`, dùng `corepack enable`).
 
 ```bash
-node .agent/skills/van-hai-van-dao/scripts/check-stack.mjs .
+npm ci
+docker compose up -d        # PostgreSQL + Redis cho dev
+npm run dev                 # web :3000 + game-server :2567
 ```
+
+Kiểm chứng trước PR:
+
+```bash
+npm run check:stack
+npm run lint
+npm run typecheck
+npm run test
+npm run build
+```
+
+Cấu trúc: `apps/web` (Next.js + Three.js), `apps/game-server` (Colyseus + Drizzle), `packages/shared` (protocol), `packages/game-data` (dữ liệu cảnh giới). Quyết định scaffold: `docs/adr/ADR-0001-scaffold-stack.md`.

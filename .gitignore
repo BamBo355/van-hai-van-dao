@@ -28,3 +28,5 @@ npm-debug.log*
 # Local agent/runtime state
 *.muse-github-snapshot-sync.json
 *.muse-github-snapshot-sync.json.tmp-*
+
+*.tsbuildinfo
