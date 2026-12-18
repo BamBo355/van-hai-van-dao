@@ -19,6 +19,9 @@ export class LobbyRoom extends Room {
       protocolVersion: PROTOCOL_VERSION,
       sessionId: client.sessionId,
     };
-    client.send("welcome", welcome);
+    // Gửi ở tick kế tiếp: client chỉ đăng ký được handler sau khi
+    // joinOrCreate() resolve, gửi ngay trong onJoin sẽ tới trước handler
+    // và @colyseus/sdk cảnh báo onMessage chưa đăng ký.
+    this.clock.setTimeout(() => client.send("welcome", welcome), 0);
   }
 }

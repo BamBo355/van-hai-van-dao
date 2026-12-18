@@ -51,10 +51,11 @@ export function createScene(canvas: HTMLCanvasElement): () => void {
   window.addEventListener("resize", resize);
 
   let frame = 0;
-  const clock = new THREE.Clock();
+  const timer = new THREE.Timer();
   const animate = () => {
     frame = requestAnimationFrame(animate);
-    const t = clock.getElapsedTime();
+    timer.update();
+    const t = timer.getElapsed();
     camera.position.x = Math.sin(t * 0.08) * 4;
     camera.lookAt(0, 2, -20);
     renderer.render(scene, camera);

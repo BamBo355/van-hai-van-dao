@@ -23,6 +23,12 @@ export default function PlayPage() {
     new Client(endpoint)
       .joinOrCreate("lobby")
       .then((room) => {
+        // Đăng ký handler welcome trước nhánh cancelled: StrictMode mount hai
+        // lần, room đầu bị hủy vẫn nhận welcome và SDK sẽ cảnh báo
+        // onMessage chưa đăng ký nếu không có handler.
+        room.onMessage("welcome", () => {
+          if (!cancelled) setConnection("online");
+        });
         if (cancelled) {
           void room.leave();
           return;
