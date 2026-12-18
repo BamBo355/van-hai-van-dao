@@ -4,6 +4,8 @@ node_modules/
 # Next.js
 .next/
 out/
+# Next tự sinh lại; track sẽ bẩn cây khi xen kẽ dev/build
+apps/web/next-env.d.ts
 
 # Build output
 dist/
