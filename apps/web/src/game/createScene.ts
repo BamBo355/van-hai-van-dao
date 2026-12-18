@@ -13,6 +13,7 @@ import {
   stepSpeed,
 } from "./flightMath";
 import { createInput } from "./input";
+import { ISLAND, canLand, canTakeOff, clampToIsland, nearIsland, nearNpc } from "./islandMath";
 import { createPlayer } from "./player";
 import { createWorld } from "./world";
 
@@ -25,6 +26,10 @@ export interface FlightHudSnapshot {
   boundary: boolean;
   targetName: string;
   targetDistance: number;
+  mode: "flying" | "walking";
+  prompt: string | null;
+  dialog: boolean;
+  location: string;
 }
 
 const START = new THREE.Vector3(0, 20, 40);
@@ -71,6 +76,27 @@ export function createScene(
   let hudTimer = 0;
   let cameraKeyWasDown = false;
   let resetKeyWasDown = false;
+  let mode: "flying" | "walking" = "flying";
+  let dialog = false;
+  const keyEdge = new Map<string, boolean>();
+  const pressed = (code: string): boolean => {
+    const down = input.keys.has(code);
+    const was = keyEdge.get(code) ?? false;
+    keyEdge.set(code, down);
+    return down && !was;
+  };
+  // Hỗ trợ QA headless: ?debug=landed|dialog bắt đầu ngay trên đảo.
+  const debug = new URLSearchParams(window.location.search).get("debug");
+  if (debug === "landed" || debug === "dialog") {
+    mode = "walking";
+    position.set(ISLAND.padX, ISLAND.surfaceY, ISLAND.padZ + 2);
+    theta = thetaTarget = 0;
+    player.setWalking(true);
+    if (debug === "dialog") {
+      position.set(ISLAND.npcX, ISLAND.surfaceY, ISLAND.npcZ + 2.5);
+      dialog = true;
+    }
+  }
   const velocity = new THREE.Vector3();
   const tailWorld = new THREE.Vector3();
 
@@ -84,15 +110,40 @@ export function createScene(
     const elapsed = timer.getElapsed();
     const keys = input.keys;
 
+    // Tương tác đảo: F đáp/cất cánh, E nói chuyện/đóng thoại (TASK-008).
+    if (pressed("KeyF")) {
+      if (mode === "flying" && canLand(position, speed)) {
+        mode = "walking";
+        dialog = false;
+        position.set(ISLAND.padX, ISLAND.surfaceY, ISLAND.padZ);
+        pitch = pitchTarget = 0;
+        bank = 0;
+        speed = 0;
+        player.setWalking(true);
+      } else if (canTakeOff(mode) && !dialog) {
+        mode = "flying";
+        position.y = ISLAND.surfaceY + 2.5;
+        speed = flightConfig.minSpeed;
+        throttle = 0.45;
+        pitch = pitchTarget = 0.18;
+        player.setWalking(false);
+      }
+    }
+    if (pressed("KeyE") && mode === "walking") {
+      if (dialog) dialog = false;
+      else if (nearNpc(position)) dialog = true;
+    }
+    if (pressed("Enter") && dialog) dialog = false;
+
     thetaTarget += input.mouseDX * flightConfig.mouseSensitivity;
     pitchTarget = clampPitch(pitchTarget - input.mouseDY * flightConfig.mouseSensitivity);
     input.mouseDX = 0;
     input.mouseDY = 0;
-    if (keys.has("KeyA")) thetaTarget -= flightConfig.keyTurnRate * dt;
-    if (keys.has("KeyD")) thetaTarget += flightConfig.keyTurnRate * dt;
+    if (mode === "flying" && keys.has("KeyA")) thetaTarget -= flightConfig.keyTurnRate * dt;
+    if (mode === "flying" && keys.has("KeyD")) thetaTarget += flightConfig.keyTurnRate * dt;
 
     const distCenter = Math.hypot(position.x, position.z);
-    const boundaryStrength = softBoundaryStrength(distCenter);
+    const boundaryStrength = mode === "flying" ? softBoundaryStrength(distCenter) : 0;
     if (boundaryStrength > 0) {
       const homeTheta = Math.atan2(-position.x, position.z);
       thetaTarget += shortestAngleDelta(thetaTarget, homeTheta) * boundaryStrength * dt * 1.6;
@@ -102,15 +153,15 @@ export function createScene(
     theta = damp(theta, theta + shortestAngleDelta(theta, thetaTarget), flightConfig.steerDamp, dt);
     pitch = damp(pitch, pitchTarget, flightConfig.steerDamp, dt);
     const turnRate = dt > 0 ? shortestAngleDelta(prevTheta, theta) / dt : 0;
-    const bankInput = (keys.has("KeyA") ? 0.45 : 0) + (keys.has("KeyD") ? -0.45 : 0);
+    const bankInput = mode === "flying" ? (keys.has("KeyA") ? 0.45 : 0) + (keys.has("KeyD") ? -0.45 : 0) : 0;
     bank = damp(bank, clamp(bankFromTurnRate(turnRate) + bankInput, -flightConfig.maxBank, flightConfig.maxBank), flightConfig.bankDamp, dt);
 
-    if (keys.has("KeyW")) throttle = clamp(throttle + flightConfig.throttleRate * dt, 0, 1);
-    if (keys.has("KeyS")) throttle = clamp(throttle - flightConfig.throttleRate * dt, 0, 1);
-    const boosting = keys.has("Space") && boostEnergy > 0.02;
+    if (mode === "flying" && keys.has("KeyW")) throttle = clamp(throttle + flightConfig.throttleRate * dt, 0, 1);
+    if (mode === "flying" && keys.has("KeyS")) throttle = clamp(throttle - flightConfig.throttleRate * dt, 0, 1);
+    const boosting = mode === "flying" && keys.has("Space") && boostEnergy > 0.02;
     boostEnergy = clamp(boostEnergy + (boosting ? -flightConfig.boostDrain : flightConfig.boostRegen) * dt, 0, 1);
     dashCooldown = Math.max(0, dashCooldown - dt);
-    if ((keys.has("ShiftLeft") || keys.has("ShiftRight")) && dashCooldown === 0) {
+    if (mode === "flying" && (keys.has("ShiftLeft") || keys.has("ShiftRight")) && dashCooldown === 0) {
       dashTimer = 0.45;
       dashCooldown = flightConfig.dashCooldown;
     }
@@ -119,7 +170,7 @@ export function createScene(
     const targetSpeed = (boosting ? flightConfig.boostSpeed : cruiseTarget) + (dashTimer > 0 ? flightConfig.dashImpulse : 0);
     speed = stepSpeed(speed, targetSpeed, dt);
 
-    const verticalTarget = (keys.has("KeyE") ? flightConfig.verticalSpeed : 0) + (keys.has("KeyQ") ? -flightConfig.verticalSpeed : 0);
+    const verticalTarget = mode === "flying" ? (keys.has("KeyE") ? flightConfig.verticalSpeed : 0) + (keys.has("KeyQ") ? -flightConfig.verticalSpeed : 0) : 0;
     verticalVelocity = damp(verticalVelocity, verticalTarget, flightConfig.verticalDamp, dt);
 
     const cameraKey = keys.has("KeyC");
@@ -128,17 +179,37 @@ export function createScene(
     const resetKey = keys.has("KeyR");
     if (resetKey && !resetKeyWasDown) {
       position.copy(START);
+      mode = "flying";
+      dialog = false;
+      player.setWalking(false);
       theta = thetaTarget = 0;
       pitch = pitchTarget = 0;
       speed = flightConfig.minSpeed;
     }
     resetKeyWasDown = resetKey;
 
-    velocity.set(Math.sin(theta) * Math.cos(pitch), Math.sin(pitch), -Math.cos(theta) * Math.cos(pitch)).multiplyScalar(speed);
-    velocity.y += verticalVelocity;
-    position.addScaledVector(velocity, dt);
-    position.y = clampAltitude(position.y);
-    distanceKm += (speed * dt) / 1000;
+    if (mode === "flying") {
+      velocity.set(Math.sin(theta) * Math.cos(pitch), Math.sin(pitch), -Math.cos(theta) * Math.cos(pitch)).multiplyScalar(speed);
+      velocity.y += verticalVelocity;
+      position.addScaledVector(velocity, dt);
+      position.y = clampAltitude(position.y);
+      distanceKm += (speed * dt) / 1000;
+    } else {
+      // Đi bộ trên đảo: WASD theo hướng nhìn, đóng thoại thì đứng yên.
+      const forward = dialog ? 0 : (keys.has("KeyW") ? 1 : 0) + (keys.has("KeyS") ? -1 : 0);
+      const strafe = dialog ? 0 : (keys.has("KeyD") ? 1 : 0) + (keys.has("KeyA") ? -1 : 0);
+      const sin = Math.sin(theta);
+      const cos = Math.cos(theta);
+      velocity.set(sin * forward + cos * strafe, 0, -cos * forward + sin * strafe);
+      if (velocity.lengthSq() > 0) velocity.normalize().multiplyScalar(ISLAND.walkSpeed);
+      position.addScaledVector(velocity, dt);
+      const clamped = clampToIsland(position.x, position.z);
+      position.x = clamped.x;
+      position.z = clamped.z;
+      position.y = ISLAND.surfaceY;
+      speed = 0;
+      pitch = pitchTarget = clamp(pitchTarget, -0.35, 0.35);
+    }
 
     player.group.position.copy(position);
     player.group.rotation.y = -theta;
@@ -153,7 +224,7 @@ export function createScene(
     positions[positions.length - 2] = tailWorld.y;
     positions[positions.length - 1] = tailWorld.z;
     player.trail.geometry.attributes.position!.needsUpdate = true;
-    (player.trail.material as THREE.PointsMaterial).opacity = clamp(speed / flightConfig.boostSpeed, 0.15, 0.85);
+    (player.trail.material as THREE.PointsMaterial).opacity = mode === "flying" ? clamp(speed / flightConfig.boostSpeed, 0.15, 0.85) : 0;
 
     world.update(position, velocity, dt);
     rig.update(position, theta, pitch, bank, speed / flightConfig.boostSpeed, dt);
@@ -170,6 +241,21 @@ export function createScene(
         boundary: boundaryStrength > 0,
         targetName: world.targetName,
         targetDistance: Math.round(position.distanceTo(world.targetIsland)),
+        mode,
+        dialog,
+        location: mode === "walking" ? ISLAND.name : "Biển Mây",
+        prompt:
+          mode === "flying"
+            ? canLand(position, speed)
+              ? "F — Đáp xuống Thanh Khê Đảo"
+              : nearIsland(position)
+                ? "Giảm tốc (S) và hạ thấp (Q) để đáp xuống đảo"
+                : null
+            : dialog
+              ? null
+              : nearNpc(position)
+                ? `E — Nói chuyện với ${ISLAND.npcName}`
+                : "F — Cất cánh",
       });
     }
     renderer.render(scene, rig.camera);
