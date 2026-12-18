@@ -16,7 +16,12 @@ export interface PlayerRig {
 
 const TRAIL_POINTS = 90;
 
-export function createPlayer(scene: THREE.Scene): PlayerRig {
+export interface PlayerColors {
+  robe: number;
+  scarf: number;
+}
+
+export function createPlayer(scene: THREE.Scene, colors: PlayerColors = { robe: 0x3e6b8f, scarf: 0xc94f4f }): PlayerRig {
   const group = new THREE.Group();
   group.rotation.order = "YXZ";
   const disposables: { dispose: () => void }[] = [];
@@ -44,7 +49,7 @@ export function createPlayer(scene: THREE.Scene): PlayerRig {
   // Thân áo choàng dạng nón + đầu + búi tóc.
   const robe = new THREE.Mesh(
     track(new THREE.ConeGeometry(0.55, 1.7, 10)),
-    track(new THREE.MeshStandardMaterial({ color: 0x3e6b8f, roughness: 0.85 })),
+    track(new THREE.MeshStandardMaterial({ color: colors.robe, roughness: 0.85 })),
   );
   robe.position.set(0, 0.9, 0.35);
   group.add(robe);
@@ -64,7 +69,7 @@ export function createPlayer(scene: THREE.Scene): PlayerRig {
   // Dải khăn sau lưng, vòng lặp vẫy theo tốc độ.
   const scarf = new THREE.Mesh(
     track(new THREE.BoxGeometry(0.34, 0.06, 1.5)),
-    track(new THREE.MeshStandardMaterial({ color: 0xc94f4f, roughness: 0.8 })),
+    track(new THREE.MeshStandardMaterial({ color: colors.scarf, roughness: 0.8 })),
   );
   scarf.position.set(0, 1.7, 1.1);
   group.add(scarf);

@@ -11,6 +11,7 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@colyseus/schema": "5.0.53",
     "@van-hai/shared": "*",
     "colyseus": "0.18.12",
     "drizzle-orm": "0.45.4",
