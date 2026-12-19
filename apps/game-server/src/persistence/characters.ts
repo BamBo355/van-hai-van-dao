@@ -19,7 +19,22 @@ export const SPAWN_POSITION: CharacterPosition = { x: 0, y: 20, z: 40, yaw: 0, m
 
 export type CreateCharacterResult =
   | { ok: true; character: CharacterProfile }
-  | { ok: false; error: string };
+  | { ok: false; error: string; status: 400 | 409 };
+
+export const DUPLICATE_NAME_ERROR = "Đạo hiệu đã có người dùng, hãy chọn tên khác.";
+
+/**
+ * 23505 = unique_violation. Drizzle bọc lỗi pg trong DrizzleQueryError nên
+ * mã nằm ở error.cause.code, không phải error.code — duyệt đệ quy chuỗi cause.
+ */
+export function isUniqueViolation(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
+    if ((current as { code?: unknown }).code === "23505") return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
 
 /**
  * Kho nhân vật. Bản Drizzle/PostgreSQL là đường chính;
@@ -72,9 +87,8 @@ export class DrizzleCharacterRepository implements CharacterRepository {
         .returning();
       return { ok: true, character: rowToProfile(row!) };
     } catch (error) {
-      // 23505 = unique_violation (trùng đạo hiệu).
-      if ((error as { code?: string }).code === "23505") {
-        return { ok: false, error: "Đạo hiệu đã có người dùng, hãy chọn tên khác." };
+      if (isUniqueViolation(error)) {
+        return { ok: false, error: DUPLICATE_NAME_ERROR, status: 409 };
       }
       throw error;
     }
@@ -108,7 +122,7 @@ export class MemoryCharacterRepository implements CharacterRepository {
   async create(name: string, robeColor: RobeColorId): Promise<CreateCharacterResult> {
     const key = characterNameKey(name);
     if (this.nameKeys.has(key)) {
-      return { ok: false, error: "Đạo hiệu đã có người dùng, hãy chọn tên khác." };
+      return { ok: false, error: DUPLICATE_NAME_ERROR, status: 409 };
     }
     const character: CharacterProfile = {
       id: randomUUID(),
@@ -142,10 +156,10 @@ export async function createCharacter(
   const raw = (input ?? {}) as Record<string, unknown>;
   const name = validateCharacterName(raw.name);
   if (!name) {
-    return { ok: false, error: "Đạo hiệu phải dài 2–16 ký tự, chỉ gồm chữ, số và khoảng trắng." };
+    return { ok: false, error: "Đạo hiệu phải dài 2–16 ký tự, chỉ gồm chữ, số và khoảng trắng.", status: 400 };
   }
   if (!isRobeColorId(raw.robeColor)) {
-    return { ok: false, error: "Màu áo không hợp lệ." };
+    return { ok: false, error: "Màu áo không hợp lệ.", status: 400 };
   }
   return repo.create(name, raw.robeColor);
 }
@@ -155,4 +169,22 @@ export function clampCharacterPosition(position: CharacterPosition): CharacterPo
   const clean = sanitizePresence({ ...position, pitch: 0, bank: 0, speed: 0 });
   if (!clean) return null;
   return { x: clean.x, y: clean.y, z: clean.z, yaw: clean.yaw, mode: clean.mode };
+}
+
+/**
+ * Xử lý POST /characters thành {status, body} JSON thuần để route không bao
+ * giờ rơi vào trang lỗi HTML mặc định của Express (lộ SQL khi trùng tên).
+ */
+export async function handleCreateCharacterRequest(
+  repo: CharacterRepository,
+  input: unknown,
+): Promise<{ status: number; body: { character: CharacterProfile } | { error: string } }> {
+  try {
+    const result = await createCharacter(repo, input);
+    if (!result.ok) return { status: result.status, body: { error: result.error } };
+    return { status: 201, body: { character: result.character } };
+  } catch (error) {
+    console.error("[game-server] tạo nhân vật thất bại:", error);
+    return { status: 500, body: { error: "Máy chủ game gặp lỗi, hãy thử lại sau." } };
+  }
 }
