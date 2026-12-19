@@ -1,7 +1,7 @@
 import { Server } from "colyseus";
 import type { NextFunction, Request, Response } from "express";
 import { ZONE_ROOM } from "@van-hai/shared";
-import { createCharacter } from "./persistence/characters.js";
+import { handleCreateCharacterRequest } from "./persistence/characters.js";
 import { getCharacterRepository } from "./persistence/db.js";
 import { ZoneRoom } from "./rooms/ZoneRoom.js";
 
@@ -41,22 +41,23 @@ const gameServer = new Server({
     });
     // Tạo nhân vật (TASK-011): đạo hiệu + màu áo, cảnh giới server quyết định.
     app.post("/characters", async (req: Request, res: Response) => {
-      const result = await createCharacter(characters, await readJsonBody(req));
-      if (!result.ok) {
-        res.status(400).json({ error: result.error });
-        return;
-      }
-      res.status(201).json({ character: result.character });
+      const { status, body } = await handleCreateCharacterRequest(characters, await readJsonBody(req));
+      res.status(status).json(body);
     });
     // Khôi phục nhân vật theo characterId client giữ ở localStorage.
     app.get("/characters/:id", async (req: Request, res: Response) => {
-      const id = typeof req.params.id === "string" ? req.params.id : "";
-      const character = await characters.getById(id);
-      if (!character) {
-        res.status(404).json({ error: "Không tìm thấy nhân vật." });
-        return;
+      try {
+        const id = typeof req.params.id === "string" ? req.params.id : "";
+        const character = await characters.getById(id);
+        if (!character) {
+          res.status(404).json({ error: "Không tìm thấy nhân vật." });
+          return;
+        }
+        res.json({ character });
+      } catch (error) {
+        console.error("[game-server] khôi phục nhân vật thất bại:", error);
+        res.status(500).json({ error: "Máy chủ game gặp lỗi, hãy thử lại sau." });
       }
-      res.json({ character });
     });
   },
 });

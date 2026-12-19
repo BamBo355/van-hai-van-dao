@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  DrizzleCharacterRepository,
   MemoryCharacterRepository,
   clampCharacterPosition,
   createCharacter,
+  handleCreateCharacterRequest,
+  isUniqueViolation,
+  type CharacterRepository,
 } from "./characters.js";
+import type { Db } from "./db.js";
 
 describe("nhân vật lưu trữ (TASK-011, kho bộ nhớ fallback)", () => {
   it("tạo nhân vật Luyện Khí tầng 1 ở điểm xuất phát", async () => {
@@ -44,5 +49,62 @@ describe("nhân vật lưu trữ (TASK-011, kho bộ nhớ fallback)", () => {
     expect(Math.hypot(clamped!.x, clamped!.z)).toBeCloseTo(320);
     expect(clamped!.y).toBe(120);
     expect(clampCharacterPosition({ x: Number.NaN, y: 1, z: 1, yaw: 0, mode: "flying" })).toBeNull();
+  });
+  it("nhận diện unique_violation bọc trong DrizzleQueryError.cause (TASK-012)", async () => {
+    // Mô phỏng đúng lỗi Linh Nhãn gặp trên Postgres thật: mã 23505 ở cause.
+    const pgError = Object.assign(new Error("duplicate key"), { code: "23505" });
+    const drizzleError = Object.assign(new Error("Failed query: insert into characters"), {
+      cause: pgError,
+    });
+    expect(isUniqueViolation(drizzleError)).toBe(true);
+    expect(isUniqueViolation(pgError)).toBe(true);
+    expect(isUniqueViolation(new Error("lỗi khác"))).toBe(false);
+
+    const db = {
+      insert: () => ({
+        values: () => ({
+          returning: async () => {
+            throw drizzleError;
+          },
+        }),
+      }),
+    } as unknown as Db;
+    const repo = new DrizzleCharacterRepository(db);
+    const result = await repo.create("Đức An", "tu");
+    expect(result).toEqual({
+      ok: false,
+      error: "Đạo hiệu đã có người dùng, hãy chọn tên khác.",
+      status: 409,
+    });
+  });
+
+  it("handler POST trả JSON 409/500, không lộ SQL hay HTML (TASK-012)", async () => {
+    const dupRepo: CharacterRepository = {
+      kind: "postgres",
+      create: async () => ({
+        ok: false,
+        error: "Đạo hiệu đã có người dùng, hãy chọn tên khác.",
+        status: 409,
+      }),
+      getById: async () => null,
+      savePosition: async () => {},
+    };
+    const dup = await handleCreateCharacterRequest(dupRepo, { name: "Đức An", robeColor: "tu" });
+    expect(dup.status).toBe(409);
+    expect(dup.body).toEqual({ error: "Đạo hiệu đã có người dùng, hãy chọn tên khác." });
+
+    const brokenRepo: CharacterRepository = {
+      ...dupRepo,
+      create: async () => {
+        throw new Error("Failed query: insert into \"characters\" ...");
+      },
+    };
+    const broken = await handleCreateCharacterRequest(brokenRepo, {
+      name: "Đức An",
+      robeColor: "tu",
+    });
+    expect(broken.status).toBe(500);
+    expect(JSON.stringify(broken.body)).not.toContain("insert");
+    expect(JSON.stringify(broken.body)).not.toContain("<");
   });
 });
