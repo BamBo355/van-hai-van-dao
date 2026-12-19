@@ -201,6 +201,13 @@ export function createScene(
     if (pressed("KeyE") && mode === "walking") {
       if (dialog) {
         dialog = false;
+      } else if (
+        distanceXZ(position.x, position.z, MEDITATION_SPOT.x, MEDITATION_SPOT.z) <= MEDITATION_RADIUS
+      ) {
+        // Trong vòng tọa thiền ưu tiên tọa thiền hơn NPC (TASK-014): rìa vòng
+        // chồng bán kính nói chuyện, phím E không bị Trưởng thôn chiếm.
+        if (meditating) onQuestAction?.({ type: "meditate_stop" });
+        else onQuestAction?.({ type: "meditate_start" });
       } else if (nearNpc(position)) {
         // Gặp Trưởng thôn: nhận nhiệm vụ / trả nhiệm vụ luôn qua E, thoại hiện kết quả.
         if (questState === "none") onQuestAction?.({ type: "quest_accept" });
@@ -216,10 +223,6 @@ export function createScene(
             distanceXZ(position.x, position.z, spot.x, spot.z) <= HERB_PICK_RADIUS,
         );
         if (herb) onQuestAction?.({ type: "quest_harvest", herbId: herb.id });
-        else if (distanceXZ(position.x, position.z, MEDITATION_SPOT.x, MEDITATION_SPOT.z) <= MEDITATION_RADIUS) {
-          if (meditating) onQuestAction?.({ type: "meditate_stop" });
-          else onQuestAction?.({ type: "meditate_start" });
-        }
       }
     }
     // Đang tọa thiền mà bấm phím di chuyển = đứng dậy (server cũng tự dừng khi vị trí đổi).
@@ -341,7 +344,7 @@ export function createScene(
     (player.trail.material as THREE.PointsMaterial).opacity = mode !== "walking" ? clamp(speed / flightConfig.boostSpeed, 0.15, 0.85) : 0;
 
     if (breakthroughT < 1) {
-      breakthroughT = Math.min(1, breakthroughT + dt / 1.4);
+      breakthroughT = Math.min(1, breakthroughT + dt / 2.5);
       const ringScale = 1 + breakthroughT * 2.6;
       breakthroughRing.scale.set(ringScale, ringScale, 1);
       breakthroughRing.position.set(position.x, position.y + 0.4 + breakthroughT * 2.2, position.z);
@@ -398,7 +401,10 @@ export function createScene(
                 ? null
                 : meditating
                   ? "Đang tọa thiền — WASD đứng dậy"
-                  : nearNpc(position)
+                  : distanceXZ(position.x, position.z, MEDITATION_SPOT.x, MEDITATION_SPOT.z) <=
+                      MEDITATION_RADIUS
+                    ? "E — Tọa thiền"
+                    : nearNpc(position)
                     ? questState === "none"
                       ? `E — Nhận nhiệm vụ từ ${ISLAND.npcName}`
                       : questState === "active" && questProgress >= QUEST_HERB_COUNT
@@ -412,12 +418,6 @@ export function createScene(
                             distanceXZ(position.x, position.z, spot.x, spot.z) <= HERB_PICK_RADIUS,
                         );
                         if (herb) return `E — Hái Thanh Linh Thảo (${questProgress}/${QUEST_HERB_COUNT})`;
-                        if (
-                          distanceXZ(position.x, position.z, MEDITATION_SPOT.x, MEDITATION_SPOT.z) <=
-                          MEDITATION_RADIUS
-                        ) {
-                          return "E — Tọa thiền";
-                        }
                         return nearPad(position) ? "F — Cất cánh" : null;
                       })(),
       });
@@ -434,7 +434,11 @@ export function createScene(
       harvestedHerbs = update.harvestedHerbs;
       meditating = update.meditating;
       world.setHerbVisibility(harvestedHerbs, questState);
-      if (update.breakthrough) breakthroughT = 0;
+      if (update.breakthrough) {
+        breakthroughT = 0;
+        // Tự đóng hộp thoại NPC để vòng sáng + chữ nổi không bị che (TASK-014).
+        dialog = false;
+      }
     },
     dispose: () => {
       cancelAnimationFrame(frame);

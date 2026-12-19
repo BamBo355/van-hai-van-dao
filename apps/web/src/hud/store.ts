@@ -16,7 +16,11 @@ interface HudState extends FlightHudSnapshot {
   questState: QuestState;
   questProgress: number;
   meditating: boolean;
+  /** Tọa thiền đã giảm tốc sau 60s liên tục (TASK-014). */
+  meditationSlowed: boolean;
   progressionNotice: string | null;
+  /** Chữ nổi đột phá giữa màn hình, tự tắt sau 2.5s (TASK-014). */
+  breakthroughLabel: string | null;
   setConnection: (connection: HudState["connection"]) => void;
   setZone: (zoneCount: number, zoneNotice: string | null) => void;
   setCharacter: (characterName: string | null, realmLabel: string | null) => void;
@@ -26,7 +30,9 @@ interface HudState extends FlightHudSnapshot {
     questState: QuestState;
     questProgress: number;
     meditating: boolean;
+    meditationSlowed: boolean;
     progressionNotice: string | null;
+    breakthroughLabel: string | null;
   }) => void;
   setFlight: (snapshot: FlightHudSnapshot) => void;
   setLocked: (locked: boolean) => void;
@@ -55,7 +61,9 @@ export const useHudStore = create<HudState>((set) => ({
   questState: "none",
   questProgress: 0,
   meditating: false,
+  meditationSlowed: false,
   progressionNotice: null,
+  breakthroughLabel: null,
   setConnection: (connection) => set({ connection }),
   setZone: (zoneCount, zoneNotice) => set({ zoneCount, zoneNotice }),
   setCharacter: (characterName, realmLabel) => set({ characterName, realmLabel }),

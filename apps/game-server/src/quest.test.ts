@@ -126,6 +126,30 @@ describe("tọa thiền (TASK-013)", () => {
     expect(session.progression.cultivationExp).toBe(1);
   });
 
+  it("sau 60s liên tục tọa thiền giảm còn +1/5s, vẫn đột phá được (TASK-014)", () => {
+    const session = fresh();
+    startMeditation(session, atSpot);
+    let last = null;
+    for (let i = 0; i < 60; i += 1) last = meditationTick(session, atSpot);
+    expect(session.progression.cultivationExp).toBe(60);
+    expect(last?.update.meditationSlowed).toBe(true);
+    expect(last?.update.notice).toContain("chậm dần");
+    // 4 nhịp kế không cộng, nhịp thứ 5 mới +1.
+    for (let i = 0; i < 4; i += 1) {
+      const tick = meditationTick(session, atSpot);
+      expect(tick?.changed).toBe(false);
+      expect(tick?.update.meditationSlowed).toBe(true);
+    }
+    expect(session.progression.cultivationExp).toBe(60);
+    expect(meditationTick(session, atSpot)?.update.cultivationExp).toBe(61);
+    // Đứng dậy ngồi lại thì tốc độ đầy đủ trở lại.
+    stopMeditation(session);
+    startMeditation(session, atSpot);
+    const again = meditationTick(session, atSpot);
+    expect(again?.update.cultivationExp).toBe(62);
+    expect(again?.update.meditationSlowed).toBe(false);
+  });
+
   it("tọa thiền qua ngưỡng thì đột phá tầng kế", () => {
     const session = newQuestSession({
       cultivationExp: QUEST_REWARD_EXP - 1,
