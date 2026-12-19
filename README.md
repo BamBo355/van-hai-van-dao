@@ -4,7 +4,7 @@ Game online tu tiên/tiên hiệp 3D trên trình duyệt: ngự kiếm trên bi
 
 ## Trạng thái
 
-Đã có prototype bay ngự kiếm, đảo Thanh Khê đáp được + NPC, đồng bộ hai người chơi cùng zone và nhân vật có đạo hiệu lưu PostgreSQL (TASK-011). Combat/tông môn thuộc các task tiếp theo.
+Đã có prototype bay ngự kiếm, đảo Thanh Khê đáp được + NPC, đồng bộ hai người chơi cùng zone, nhân vật có đạo hiệu lưu PostgreSQL (TASK-011) và vòng chơi đầu tiên: nhiệm vụ "Linh thảo đầu mùa" hái 3 cây Thanh Linh Thảo, trả nhiệm vụ đột phá Luyện Khí tầng 2, tọa thiền cạnh Trưởng thôn tăng tu vi theo thời gian thật (TASK-013, server authoritative, tiến trình lưu PostgreSQL). Combat/tông môn thuộc các task tiếp theo.
 
 ## Ba trụ cột trải nghiệm
 

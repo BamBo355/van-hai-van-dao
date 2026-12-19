@@ -16,7 +16,27 @@ import { createInput } from "./input";
 import { ISLAND, canLand, canTakeOff, clampToIsland, distanceXZ, landingPosition, nearIsland, nearNpc, nearPad, shouldShowLandPrompt } from "./islandMath";
 import { createPlayer } from "./player";
 import { RemotePlayers, type RemotePlayerSnapshot } from "./remotePlayers";
-import { PRESENCE_SEND_HZ, robeColorById, type CharacterProfile, type PresenceUpdate } from "@van-hai/shared";
+import {
+  HERB_PICK_RADIUS,
+  HERB_SPOTS,
+  MEDITATION_RADIUS,
+  MEDITATION_SPOT,
+  PRESENCE_SEND_HZ,
+  QUEST_HERB_COUNT,
+  robeColorById,
+  type CharacterProfile,
+  type PresenceUpdate,
+  type ProgressionUpdate,
+  type QuestState,
+} from "@van-hai/shared";
+
+/** Ý định hành động nhiệm vụ/tọa thiền client gửi server quyết định (TASK-013). */
+export type QuestAction =
+  | { type: "quest_accept" }
+  | { type: "quest_harvest"; herbId: string }
+  | { type: "quest_turn_in" }
+  | { type: "meditate_start" }
+  | { type: "meditate_stop" };
 import { createWorld } from "./world";
 
 export interface FlightHudSnapshot {
@@ -44,6 +64,8 @@ export interface SceneHandle {
   dispose: () => void;
   /** Đồng bộ nhân vật người chơi khác từ state server (TASK-010). */
   syncRemotePlayers: (snapshots: RemotePlayerSnapshot[]) => void;
+  /** Nhận tiến trình nhiệm vụ/tu vi từ server: ẩn linh thảo, hiệu ứng đột phá. */
+  setProgression: (update: ProgressionUpdate) => void;
 }
 
 export function createScene(
@@ -52,6 +74,7 @@ export function createScene(
   onLockChange: (locked: boolean) => void,
   onPresence?: (update: PresenceUpdate) => void,
   character?: CharacterProfile | null,
+  onQuestAction?: (action: QuestAction) => void,
 ): SceneHandle {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -99,6 +122,21 @@ export function createScene(
   let landPromptCooldown = 0;
   let landPromptArmed = true;
   let dialog = false;
+  // Tiến trình nhiệm vụ/tu vi phía client chỉ để hiển thị/prompt; server quyết định.
+  let questState: QuestState = character?.questState ?? "none";
+  let questProgress = character?.questProgress ?? 0;
+  let harvestedHerbs: string[] = character?.harvestedHerbs ?? [];
+  let meditating = false;
+  world.setHerbVisibility(harvestedHerbs, questState);
+  // Vòng sáng đột phá quanh nhân vật, chạy một nhịp ngắn khi tầng tăng.
+  const breakthroughRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1.4, 0.09, 10, 48),
+    new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0, depthWrite: false }),
+  );
+  breakthroughRing.rotation.x = Math.PI / 2;
+  breakthroughRing.visible = false;
+  scene.add(breakthroughRing);
+  let breakthroughT = 1;
   const keyEdge = new Map<string, boolean>();
   const pressed = (code: string): boolean => {
     const down = input.keys.has(code);
@@ -108,7 +146,7 @@ export function createScene(
   };
   // Hỗ trợ QA headless: ?debug=landed|dialog, chỉ ở development (TASK-009).
   const debug = process.env.NODE_ENV === "development" ? new URLSearchParams(window.location.search).get("debug") : null;
-  if (debug === "landed" || debug === "dialog") {
+  if (debug === "landed" || debug === "dialog" || debug === "herb" || debug === "meditate") {
     mode = "walking";
     position.set(ISLAND.padX, ISLAND.surfaceY, ISLAND.padZ + 2);
     theta = thetaTarget = 0;
@@ -116,6 +154,13 @@ export function createScene(
     if (debug === "dialog") {
       position.set(ISLAND.npcX, ISLAND.surfaceY, ISLAND.npcZ + 2.5);
       dialog = true;
+    }
+    if (debug === "herb") {
+      const spot = HERB_SPOTS.find((herb) => !harvestedHerbs.includes(herb.id)) ?? HERB_SPOTS[0];
+      position.set(spot.x, ISLAND.surfaceY, spot.z + 2.2);
+    }
+    if (debug === "meditate") {
+      position.set(MEDITATION_SPOT.x, ISLAND.surfaceY, MEDITATION_SPOT.z);
     }
   }
   const onCloseDialog = () => { dialog = false; };
@@ -154,8 +199,37 @@ export function createScene(
       }
     }
     if (pressed("KeyE") && mode === "walking") {
-      if (dialog) dialog = false;
-      else if (nearNpc(position)) dialog = true;
+      if (dialog) {
+        dialog = false;
+      } else if (nearNpc(position)) {
+        // Gặp Trưởng thôn: nhận nhiệm vụ / trả nhiệm vụ luôn qua E, thoại hiện kết quả.
+        if (questState === "none") onQuestAction?.({ type: "quest_accept" });
+        else if (questState === "active" && questProgress >= QUEST_HERB_COUNT) {
+          onQuestAction?.({ type: "quest_turn_in" });
+        }
+        dialog = true;
+      } else {
+        const herb = HERB_SPOTS.find(
+          (spot) =>
+            questState === "active" &&
+            !harvestedHerbs.includes(spot.id) &&
+            distanceXZ(position.x, position.z, spot.x, spot.z) <= HERB_PICK_RADIUS,
+        );
+        if (herb) onQuestAction?.({ type: "quest_harvest", herbId: herb.id });
+        else if (distanceXZ(position.x, position.z, MEDITATION_SPOT.x, MEDITATION_SPOT.z) <= MEDITATION_RADIUS) {
+          if (meditating) onQuestAction?.({ type: "meditate_stop" });
+          else onQuestAction?.({ type: "meditate_start" });
+        }
+      }
+    }
+    // Đang tọa thiền mà bấm phím di chuyển = đứng dậy (server cũng tự dừng khi vị trí đổi).
+    if (
+      meditating &&
+      mode === "walking" &&
+      (keys.has("KeyW") || keys.has("KeyA") || keys.has("KeyS") || keys.has("KeyD") || keys.has("KeyF"))
+    ) {
+      meditating = false;
+      onQuestAction?.({ type: "meditate_stop" });
     }
     if (pressed("Enter") && dialog) dialog = false;
 
@@ -235,8 +309,9 @@ export function createScene(
       distanceKm += (speed * dt) / 1000;
     } else {
       // Đi bộ trên đảo: WASD theo hướng nhìn, đóng thoại thì đứng yên.
-      const forward = dialog ? 0 : (keys.has("KeyW") ? 1 : 0) + (keys.has("KeyS") ? -1 : 0);
-      const strafe = dialog ? 0 : (keys.has("KeyD") ? 1 : 0) + (keys.has("KeyA") ? -1 : 0);
+      const still = dialog || meditating;
+      const forward = still ? 0 : (keys.has("KeyW") ? 1 : 0) + (keys.has("KeyS") ? -1 : 0);
+      const strafe = still ? 0 : (keys.has("KeyD") ? 1 : 0) + (keys.has("KeyA") ? -1 : 0);
       const sin = Math.sin(theta);
       const cos = Math.cos(theta);
       velocity.set(sin * forward + cos * strafe, 0, -cos * forward + sin * strafe);
@@ -265,6 +340,14 @@ export function createScene(
     player.trail.geometry.attributes.position!.needsUpdate = true;
     (player.trail.material as THREE.PointsMaterial).opacity = mode !== "walking" ? clamp(speed / flightConfig.boostSpeed, 0.15, 0.85) : 0;
 
+    if (breakthroughT < 1) {
+      breakthroughT = Math.min(1, breakthroughT + dt / 1.4);
+      const ringScale = 1 + breakthroughT * 2.6;
+      breakthroughRing.scale.set(ringScale, ringScale, 1);
+      breakthroughRing.position.set(position.x, position.y + 0.4 + breakthroughT * 2.2, position.z);
+      (breakthroughRing.material as THREE.MeshBasicMaterial).opacity = 0.95 * (1 - breakthroughT);
+      breakthroughRing.visible = breakthroughT < 1;
+    }
     world.update(position, velocity, dt);
     rig.update(position, theta, pitch, bank, speed / flightConfig.boostSpeed, dt);
     remotePlayers.update(Date.now());
@@ -313,11 +396,30 @@ export function createScene(
                   : null
               : dialog
                 ? null
-                : nearNpc(position)
-                  ? `E — Nói chuyện với ${ISLAND.npcName}`
-                  : nearPad(position)
-                    ? "F — Cất cánh"
-                    : null,
+                : meditating
+                  ? "Đang tọa thiền — WASD đứng dậy"
+                  : nearNpc(position)
+                    ? questState === "none"
+                      ? `E — Nhận nhiệm vụ từ ${ISLAND.npcName}`
+                      : questState === "active" && questProgress >= QUEST_HERB_COUNT
+                        ? `E — Trả nhiệm vụ cho ${ISLAND.npcName}`
+                        : `E — Nói chuyện với ${ISLAND.npcName}`
+                    : (() => {
+                        const herb = HERB_SPOTS.find(
+                          (spot) =>
+                            questState === "active" &&
+                            !harvestedHerbs.includes(spot.id) &&
+                            distanceXZ(position.x, position.z, spot.x, spot.z) <= HERB_PICK_RADIUS,
+                        );
+                        if (herb) return `E — Hái Thanh Linh Thảo (${questProgress}/${QUEST_HERB_COUNT})`;
+                        if (
+                          distanceXZ(position.x, position.z, MEDITATION_SPOT.x, MEDITATION_SPOT.z) <=
+                          MEDITATION_RADIUS
+                        ) {
+                          return "E — Tọa thiền";
+                        }
+                        return nearPad(position) ? "F — Cất cánh" : null;
+                      })(),
       });
     }
     renderer.render(scene, rig.camera);
@@ -326,12 +428,22 @@ export function createScene(
 
   return {
     syncRemotePlayers: (snapshots) => remotePlayers.sync(snapshots),
+    setProgression: (update) => {
+      questState = update.questState;
+      questProgress = update.questProgress;
+      harvestedHerbs = update.harvestedHerbs;
+      meditating = update.meditating;
+      world.setHerbVisibility(harvestedHerbs, questState);
+      if (update.breakthrough) breakthroughT = 0;
+    },
     dispose: () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", resize);
       window.removeEventListener("van-hai:close-dialog", onCloseDialog);
       input.dispose();
       player.dispose();
+      breakthroughRing.geometry.dispose();
+      (breakthroughRing.material as THREE.Material).dispose();
       remotePlayers.dispose();
       world.dispose();
       renderer.dispose();

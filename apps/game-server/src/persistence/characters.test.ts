@@ -20,6 +20,9 @@ describe("nhân vật lưu trữ (TASK-011, kho bộ nhớ fallback)", () => {
     expect(result.character.robeColor).toBe("tu");
     expect(result.character.realm).toBe("luyen-khi");
     expect(result.character.realmStage).toBe(1);
+    expect(result.character.cultivationExp).toBe(0);
+    expect(result.character.questState).toBe("none");
+    expect(result.character.questProgress).toBe(0);
     expect(result.character.position).toEqual({ x: 0, y: 20, z: 40, yaw: 0, mode: "flying" });
   });
 
@@ -41,6 +44,35 @@ describe("nhân vật lưu trữ (TASK-011, kho bộ nhớ fallback)", () => {
     expect(restored?.name).toBe("Linh Nhãn");
     expect(restored?.position).toEqual({ x: 12, y: 30, z: -40, yaw: 1.5, mode: "walking" });
     expect(await repo.getById("khong-ton-tai")).toBeNull();
+  });
+
+  it("lưu tiến trình nhiệm vụ/tu vi rồi khôi phục nguyên vẹn (TASK-013)", async () => {
+    const repo = new MemoryCharacterRepository();
+    const created = await createCharacter(repo, { name: "Tu Luyện", robeColor: "thanh" });
+    if (!created.ok) throw new Error("tạo nhân vật thất bại");
+    await repo.saveProgression(created.character.id, {
+      cultivationExp: 100,
+      questState: "done",
+      questProgress: 3,
+      harvestedHerbs: ["thanh-linh-1", "thanh-linh-2", "thanh-linh-3"],
+    });
+    const restored = await repo.getById(created.character.id);
+    expect(restored?.cultivationExp).toBe(100);
+    expect(restored?.realmStage).toBe(2);
+    expect(restored?.questState).toBe("done");
+    expect(restored?.questProgress).toBe(3);
+    expect(restored?.harvestedHerbs).toHaveLength(3);
+    // Dữ liệu hỏng bị chuẩn hóa: id lạ bỏ, tiến độ khớp số cây thật.
+    await repo.saveProgression(created.character.id, {
+      cultivationExp: -10,
+      questState: "active",
+      questProgress: 99,
+      harvestedHerbs: ["thanh-linh-1", "cay-gia"],
+    });
+    const cleaned = await repo.getById(created.character.id);
+    expect(cleaned?.cultivationExp).toBe(0);
+    expect(cleaned?.questProgress).toBe(1);
+    expect(cleaned?.harvestedHerbs).toEqual(["thanh-linh-1"]);
   });
 
   it("kẹp biên vị trí lưu, bỏ dữ liệu hỏng", () => {
@@ -88,6 +120,7 @@ describe("nhân vật lưu trữ (TASK-011, kho bộ nhớ fallback)", () => {
       }),
       getById: async () => null,
       savePosition: async () => {},
+      saveProgression: async () => {},
     };
     const dup = await handleCreateCharacterRequest(dupRepo, { name: "Đức An", robeColor: "tu" });
     expect(dup.status).toBe(409);

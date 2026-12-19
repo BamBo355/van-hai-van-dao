@@ -8,6 +8,13 @@
       "when": 1797658154107,
       "tag": "0000_characters",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797690907737,
+      "tag": "0001_quest_cultivation",
+      "breakpoints": true
     }
   ]
 }

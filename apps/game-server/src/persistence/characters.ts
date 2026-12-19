@@ -1,14 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import {
+  QUEST_HERB_COUNT,
   START_REALM,
   START_REALM_STAGE,
   characterNameKey,
+  cultivationStage,
   isRobeColorId,
+  sanitizeHarvestedHerbs,
   sanitizePresence,
   validateCharacterName,
   type CharacterPosition,
   type CharacterProfile,
+  type QuestState,
   type RobeColorId,
 } from "@van-hai/shared";
 import type { Db } from "./db.js";
@@ -40,20 +44,52 @@ export function isUniqueViolation(error: unknown): boolean {
  * Kho nhân vật. Bản Drizzle/PostgreSQL là đường chính;
  * bản bộ nhớ là fallback dev/test khi chưa có Postgres (mất khi restart server).
  */
+/** Tiến trình tu luyện/nhiệm vụ cần lưu ngay khi thay đổi (TASK-013). */
+export interface CharacterProgression {
+  cultivationExp: number;
+  questState: QuestState;
+  questProgress: number;
+  harvestedHerbs: string[];
+}
+
 export interface CharacterRepository {
   readonly kind: "postgres" | "memory";
   create(name: string, robeColor: RobeColorId): Promise<CreateCharacterResult>;
   getById(id: string): Promise<CharacterProfile | null>;
   savePosition(id: string, position: CharacterPosition): Promise<void>;
+  saveProgression(id: string, progression: CharacterProgression): Promise<void>;
+}
+
+/** Chuẩn hóa tiến trình trước khi lưu/đọc: kẹp biên, tiến độ khớp số cây đã hái. */
+export function normalizeProgression(input: Partial<CharacterProgression>): CharacterProgression {
+  const harvestedHerbs = sanitizeHarvestedHerbs(input.harvestedHerbs);
+  const questState: QuestState =
+    input.questState === "active" || input.questState === "done" ? input.questState : "none";
+  return {
+    cultivationExp: Number.isFinite(input.cultivationExp)
+      ? Math.max(0, Math.floor(input.cultivationExp!))
+      : 0,
+    questState,
+    questProgress: Math.min(QUEST_HERB_COUNT, harvestedHerbs.length),
+    harvestedHerbs,
+  };
 }
 
 function rowToProfile(row: CharacterRow): CharacterProfile {
+  const progression = normalizeProgression({
+    cultivationExp: row.cultivationExp,
+    questState: row.questState as QuestState,
+    questProgress: row.questProgress,
+    harvestedHerbs: row.questHarvested ? row.questHarvested.split(",") : [],
+  });
   return {
     id: row.id,
     name: row.name,
     robeColor: isRobeColorId(row.robeColor) ? row.robeColor : "thanh",
     realm: row.realm,
-    realmStage: row.realmStage,
+    // Tầng suy từ tu vi (nguồn sự thật), cột realm_stage chỉ giữ tương thích cũ.
+    realmStage: cultivationStage(progression.cultivationExp),
+    ...progression,
     position: {
       x: row.lastX,
       y: row.lastY,
@@ -112,6 +148,21 @@ export class DrizzleCharacterRepository implements CharacterRepository {
       })
       .where(eq(characters.id, id));
   }
+
+  async saveProgression(id: string, progression: CharacterProgression): Promise<void> {
+    const clean = normalizeProgression(progression);
+    await this.db
+      .update(characters)
+      .set({
+        cultivationExp: clean.cultivationExp,
+        questState: clean.questState,
+        questProgress: clean.questProgress,
+        questHarvested: clean.harvestedHerbs.join(","),
+        realmStage: cultivationStage(clean.cultivationExp),
+        updatedAt: new Date(),
+      })
+      .where(eq(characters.id, id));
+  }
 }
 
 export class MemoryCharacterRepository implements CharacterRepository {
@@ -130,6 +181,10 @@ export class MemoryCharacterRepository implements CharacterRepository {
       robeColor,
       realm: START_REALM,
       realmStage: START_REALM_STAGE,
+      cultivationExp: 0,
+      questState: "none",
+      questProgress: 0,
+      harvestedHerbs: [],
       position: { ...SPAWN_POSITION },
     };
     this.byId.set(character.id, character);
@@ -145,6 +200,13 @@ export class MemoryCharacterRepository implements CharacterRepository {
   async savePosition(id: string, position: CharacterPosition): Promise<void> {
     const found = this.byId.get(id);
     if (found) found.position = { ...position };
+  }
+
+  async saveProgression(id: string, progression: CharacterProgression): Promise<void> {
+    const found = this.byId.get(id);
+    if (!found) return;
+    const clean = normalizeProgression(progression);
+    Object.assign(found, clean, { realmStage: cultivationStage(clean.cultivationExp) });
   }
 }
 

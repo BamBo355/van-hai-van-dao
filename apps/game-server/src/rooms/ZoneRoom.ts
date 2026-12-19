@@ -4,6 +4,7 @@ import {
   PROTOCOL_VERSION,
   PlayerState,
   ZoneState,
+  cultivationStage,
   sanitizePresence,
   tempDisplayName,
   type CharacterProfile,
@@ -12,13 +13,24 @@ import {
 } from "@van-hai/shared";
 import { clampCharacterPosition, type CharacterRepository } from "../persistence/characters.js";
 import { getCharacterRepository } from "../persistence/db.js";
+import {
+  acceptQuest,
+  harvestHerb,
+  meditationTick,
+  newQuestSession,
+  startMeditation,
+  stopMeditation,
+  turnInQuest,
+  type QuestActionResult,
+  type QuestSessionState,
+} from "../quest.js";
 
 /**
- * Phòng zone Biển Mây — Thanh Khê (TASK-010).
+ * Phòng zone Biển Mây — Thanh Khê (TASK-010, nhiệm vụ/tu luyện TASK-013).
  * State người chơi đồng bộ bằng Colyseus Schema; client gửi vị trí của mình,
  * server kiểm tra biên + giới hạn nhịp rồi ghi vào state để phát cho người khác.
- * Vị trí là dữ liệu hiển thị ở bước này; combat/loot/kinh tế/đột phá vẫn
- * server authoritative ở các task sau.
+ * Nhiệm vụ/tu vi/đột phá server authoritative: client chỉ gửi ý định,
+ * server kiểm tra trạng thái + khoảng cách rồi lưu DB ngay khi thay đổi.
  */
 export class ZoneRoom extends Room<{ state: ZoneState }> {
   private lastPresenceAt = new Map<string, number>();
@@ -26,6 +38,49 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
   private characterIds = new Map<string, string>();
   private characters: CharacterRepository | null = null;
   private saveTimer: ReturnType<typeof setInterval> | null = null;
+  /** sessionId -> tiến trình nhiệm vụ/tọa thiền của nhân vật thật (TASK-013). */
+  private questSessions = new Map<string, QuestSessionState>();
+  private meditationTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** Áp kết quả hành động nhiệm vụ: cập nhật state phát cho zone, lưu DB, báo client. */
+  private async applyQuestResult(client: Client, result: QuestActionResult): Promise<void> {
+    const player = this.state.players.get(client.sessionId);
+    if (player) {
+      player.realmStage = result.update.realmStage;
+      player.meditating = result.update.meditating;
+    }
+    const characterId = this.characterIds.get(client.sessionId);
+    const session = this.questSessions.get(client.sessionId);
+    if (result.changed && this.characters && characterId && session) {
+      await this.characters.saveProgression(characterId, session.progression).catch((error) => {
+        console.error("[game-server] lưu tiến trình thất bại:", error);
+      });
+    }
+    const message: ServerMessage = { type: "progression", ...result.update };
+    client.send("progression", message);
+  }
+
+  private actorPosition(client: Client) {
+    const player = this.state.players.get(client.sessionId);
+    if (!player) return null;
+    return {
+      x: player.x,
+      y: player.y,
+      z: player.z,
+      mode: player.mode as PlayerMode,
+    };
+  }
+
+  /** Hành động nhiệm vụ chỉ dành cho nhân vật thật đã lưu; khách tạm bị từ chối. */
+  private questAction(
+    client: Client,
+    run: (session: QuestSessionState, pos: NonNullable<ReturnType<ZoneRoom["actorPosition"]>>) => QuestActionResult,
+  ): void {
+    const session = this.questSessions.get(client.sessionId);
+    const pos = this.actorPosition(client);
+    if (!session || !pos) return;
+    void this.applyQuestResult(client, run(session, pos));
+  }
 
   private async savePositions(): Promise<void> {
     if (!this.characters) return;
@@ -45,6 +100,32 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
     this.characters = await getCharacterRepository();
     // Lưu vị trí theo nhịp thưa 10 giây; rời phòng lưu ngay ở onLeave.
     this.saveTimer = setInterval(() => void this.savePositions(), 10_000);
+    // Tọa thiền tick tu vi mỗi giây thời gian thật phía server (TASK-013).
+    this.meditationTimer = setInterval(() => {
+      for (const client of this.clients) {
+        const session = this.questSessions.get(client.sessionId);
+        const pos = this.actorPosition(client);
+        if (!session?.meditating || !pos) continue;
+        const result = meditationTick(session, pos);
+        if (result) void this.applyQuestResult(client, result);
+      }
+    }, 1000);
+
+    this.onMessage("quest_accept", (client: Client) =>
+      this.questAction(client, (session, pos) => acceptQuest(session, pos)),
+    );
+    this.onMessage("quest_harvest", (client: Client, message: { herbId?: unknown }) =>
+      this.questAction(client, (session, pos) => harvestHerb(session, pos, message?.herbId)),
+    );
+    this.onMessage("quest_turn_in", (client: Client) =>
+      this.questAction(client, (session, pos) => turnInQuest(session, pos)),
+    );
+    this.onMessage("meditate_start", (client: Client) =>
+      this.questAction(client, (session, pos) => startMeditation(session, pos)),
+    );
+    this.onMessage("meditate_stop", (client: Client) =>
+      this.questAction(client, (session) => stopMeditation(session)),
+    );
 
     this.onMessage("ping", (client: Client, message: { sentAt?: unknown }) => {
       const pong: ServerMessage = {
@@ -90,7 +171,9 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
       player.z = character.position.z;
       player.yaw = character.position.yaw;
       player.mode = character.position.mode;
+      player.realmStage = cultivationStage(character.cultivationExp);
       this.characterIds.set(client.sessionId, character.id);
+      this.questSessions.set(client.sessionId, newQuestSession(character));
     } else {
       player.name = tempDisplayName(client.sessionId);
       player.robeColor = "thanh";
@@ -99,6 +182,7 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
       player.y = 20;
       player.z = 40;
       player.mode = "flying";
+      player.realmStage = 1;
     }
     this.state.players.set(client.sessionId, player);
 
@@ -128,9 +212,11 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
     this.state.players.delete(client.sessionId);
     this.lastPresenceAt.delete(client.sessionId);
     this.characterIds.delete(client.sessionId);
+    this.questSessions.delete(client.sessionId);
   }
 
   override onDispose(): void {
     if (this.saveTimer) clearInterval(this.saveTimer);
+    if (this.meditationTimer) clearInterval(this.meditationTimer);
   }
 }

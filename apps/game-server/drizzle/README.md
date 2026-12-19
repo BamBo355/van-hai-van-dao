@@ -1,6 +1,8 @@
 # Migration Drizzle
 
-Migration đầu tiên `0000_characters.sql` (TASK-011) tạo bảng `characters`.
+Migration `0000_characters.sql` (TASK-011) tạo bảng `characters`;
+`0001_quest_cultivation.sql` (TASK-013) thêm `cultivation_exp`, `quest_state`,
+`quest_progress`, `quest_harvested` cho nhiệm vụ đầu tiên + tu luyện.
 
 Game server tự áp dụng migration khi khởi động nếu có `DATABASE_URL`
 và nối được PostgreSQL (dev: `docker compose up -d` ở gốc repo, sao chép

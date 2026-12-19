@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { HERB_SPOTS, MEDITATION_SPOT, type QuestState } from "@van-hai/shared";
 import { ISLAND, signOpacity } from "./islandMath";
 
 /** Biển mây tái sử dụng quanh người chơi + đảo placeholder + hạt gió. */
@@ -6,6 +7,8 @@ export interface World {
   targetIsland: THREE.Vector3;
   targetName: string;
   update: (playerPos: THREE.Vector3, velocity: THREE.Vector3, dt: number) => void;
+  /** Ẩn cây đã hái / đã xong nhiệm vụ với riêng người chơi này (TASK-013). */
+  setHerbVisibility: (harvestedHerbs: string[], questState: QuestState) => void;
   dispose: () => void;
 }
 
@@ -195,6 +198,65 @@ export function createWorld(scene: THREE.Scene): World {
   island.add(npc);
   scene.add(island);
 
+  // Thanh Linh Thảo phát sáng (TASK-013): thân + lá phát quang + vòng sáng chân cây.
+  const herbGroups = new Map<string, THREE.Group>();
+  const herbGlowMaterials: THREE.MeshStandardMaterial[] = [];
+  for (const spot of HERB_SPOTS) {
+    const herb = new THREE.Group();
+    const stem = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.05, 0.08, 0.9, 6)),
+      track(new THREE.MeshStandardMaterial({ color: 0x2e7d5b, roughness: 0.8 })),
+    );
+    stem.position.y = 0.45;
+    herb.add(stem);
+    const glowMaterial = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x5eead4,
+        emissive: 0x14b8a6,
+        emissiveIntensity: 1.6,
+        roughness: 0.4,
+      }),
+    );
+    herbGlowMaterials.push(glowMaterial);
+    for (let i = 0; i < 5; i += 1) {
+      const leaf = new THREE.Mesh(track(new THREE.SphereGeometry(0.22, 10, 8)), glowMaterial);
+      const angle = (i / 5) * Math.PI * 2;
+      leaf.position.set(Math.cos(angle) * 0.28, 0.95 + (i % 2) * 0.18, Math.sin(angle) * 0.28);
+      leaf.scale.set(1, 1.5, 1);
+      herb.add(leaf);
+    }
+    const herbRing = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.85, 0.05, 8, 32)),
+      track(new THREE.MeshStandardMaterial({ color: 0x2dd4bf, emissive: 0x14b8a6, emissiveIntensity: 1.2 })),
+    );
+    herbRing.rotation.x = Math.PI / 2;
+    herbRing.position.y = 0.08;
+    herb.add(herbRing);
+    const herbLabel = makeLabel("Thanh Linh Thảo", 3.4);
+    herbLabel.position.y = 2.1;
+    herb.add(herbLabel);
+    herb.position.set(spot.x, ISLAND.surfaceY, spot.z);
+    island.add(herb);
+    herbGroups.set(spot.id, herb);
+  }
+  // Vòng tọa thiền cạnh Trưởng thôn: đĩa đá + vòng sáng + nhãn.
+  const meditationDisc = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(1.7, 1.9, 0.18, 24)),
+    track(new THREE.MeshStandardMaterial({ color: 0xd6e4ea, roughness: 0.6 })),
+  );
+  meditationDisc.position.set(MEDITATION_SPOT.x, ISLAND.surfaceY + 0.09, MEDITATION_SPOT.z);
+  island.add(meditationDisc);
+  const meditationRingMaterial = track(
+    new THREE.MeshStandardMaterial({ color: 0xf2c14e, emissive: 0xd97706, emissiveIntensity: 1.1 }),
+  );
+  const meditationRing = new THREE.Mesh(track(new THREE.TorusGeometry(1.55, 0.07, 8, 40)), meditationRingMaterial);
+  meditationRing.rotation.x = Math.PI / 2;
+  meditationRing.position.set(MEDITATION_SPOT.x, ISLAND.surfaceY + 0.22, MEDITATION_SPOT.z);
+  island.add(meditationRing);
+  const meditationLabel = makeLabel("Tọa thiền", 3.2);
+  meditationLabel.position.set(MEDITATION_SPOT.x, ISLAND.surfaceY + 2.4, MEDITATION_SPOT.z);
+  island.add(meditationLabel);
+
   // Hạt gió/linh khí: trôi ngược hướng bay, bọc quanh người chơi.
   const windPositions = new Float32Array(WIND_COUNT * 3);
   for (let i = 0; i < WIND_COUNT * 3; i += 1) windPositions[i] = (Math.random() - 0.5) * WIND_BOX;
@@ -234,12 +296,24 @@ export function createWorld(scene: THREE.Scene): World {
     npc.position.y = ISLAND.surfaceY + Math.sin(performance.now() / 600) * 0.05;
     const windMaterial = wind.material as THREE.PointsMaterial;
     windMaterial.opacity = Math.min(0.85, velocity.length() / 45);
+    // Linh thảo + vòng tọa thiền nhịp sáng nhẹ để dễ nhận ra từ xa.
+    const pulse = 1.35 + Math.sin(performance.now() / 420) * 0.45;
+    for (const material of herbGlowMaterials) material.emissiveIntensity = pulse;
+    meditationRingMaterial.emissiveIntensity = 0.9 + Math.sin(performance.now() / 600) * 0.35;
+    meditationRing.rotation.z += dt * 0.4;
+  };
+
+  const setHerbVisibility = (harvestedHerbs: string[], questState: QuestState) => {
+    for (const [id, group] of herbGroups) {
+      group.visible = questState !== "done" && !harvestedHerbs.includes(id);
+    }
   };
 
   return {
     targetIsland: new THREE.Vector3(ISLAND.padX, ISLAND.surfaceY, ISLAND.padZ),
     targetName: ISLAND.name,
     update,
+    setHerbVisibility,
     dispose: () => disposables.forEach((item) => item.dispose()),
   };
 }

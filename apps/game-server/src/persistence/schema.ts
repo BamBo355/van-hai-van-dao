@@ -18,6 +18,12 @@ export const characters = pgTable("characters", {
   lastZ: doublePrecision("last_z").notNull().default(40),
   lastYaw: doublePrecision("last_yaw").notNull().default(0),
   lastMode: varchar("last_mode", { length: 16 }).notNull().default("flying"),
+  /** Tu vi + nhiệm vụ đầu tiên (TASK-013); tầng suy từ tu vi, không lưu trùng. */
+  cultivationExp: integer("cultivation_exp").notNull().default(0),
+  questState: varchar("quest_state", { length: 16 }).notNull().default("none"),
+  questProgress: integer("quest_progress").notNull().default(0),
+  /** Id các điểm linh thảo đã hái, nối bằng dấu phẩy — chống hái trùng sau reload. */
+  questHarvested: varchar("quest_harvested", { length: 128 }).notNull().default(""),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

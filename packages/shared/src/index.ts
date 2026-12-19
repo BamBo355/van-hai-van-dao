@@ -1,7 +1,7 @@
 import { schema, t, type SchemaType } from "@colyseus/schema";
 
-/** Protocol v3 (TASK-011): nhân vật thật (đạo hiệu + màu áo) thay tên tạm. */
-export const PROTOCOL_VERSION = 3 as const;
+/** Protocol v4 (TASK-013): nhiệm vụ linh thảo + tu vi/cảnh giới thật. */
+export const PROTOCOL_VERSION = 4 as const;
 
 /** Tên phòng zone đầu tiên: Biển Mây — Thanh Khê. */
 export const ZONE_ROOM = "zone-thanh-khe" as const;
@@ -26,7 +26,26 @@ export interface PresenceUpdate {
 
 export type ClientMessage =
   | { type: "ping"; sentAt: number }
-  | { type: "presence"; update: PresenceUpdate };
+  | { type: "presence"; update: PresenceUpdate }
+  | { type: "quest_accept" }
+  | { type: "quest_harvest"; herbId: string }
+  | { type: "quest_turn_in" }
+  | { type: "meditate_start" }
+  | { type: "meditate_stop" };
+
+/** Tiến trình tu luyện/nhiệm vụ server gửi về sau mỗi thay đổi (TASK-013). */
+export interface ProgressionUpdate {
+  cultivationExp: number;
+  realmStage: number;
+  questState: QuestState;
+  questProgress: number;
+  harvestedHerbs: string[];
+  meditating: boolean;
+  /** Thông báo cho người chơi (nhận/hái/trả/từ chối/đột phá), nếu có. */
+  notice?: string;
+  /** true đúng nhịp tầng tăng để client chạy hiệu ứng đột phá. */
+  breakthrough?: boolean;
+}
 
 export type ServerMessage =
   | {
@@ -36,7 +55,8 @@ export type ServerMessage =
       name: string;
       character: CharacterProfile | null;
     }
-  | { type: "pong"; sentAt: number; serverTime: number };
+  | { type: "pong"; sentAt: number; serverTime: number }
+  | ({ type: "progression" } & ProgressionUpdate);
 
 export function isProtocolCompatible(version: number): boolean {
   return version === PROTOCOL_VERSION;
@@ -55,6 +75,9 @@ export const PlayerState = schema(
     bank: t.number(),
     mode: t.string(),
     speed: t.number(),
+    /** Cảnh giới thật (TASK-013) để người khác thấy, server quyết định. */
+    realmStage: t.number(),
+    meditating: t.boolean(),
   },
   "PlayerState",
 );
@@ -162,6 +185,89 @@ export interface CharacterProfile {
   realm: string;
   realmStage: number;
   position: CharacterPosition;
+  /** Tu vi + nhiệm vụ đầu tiên (TASK-013), server là nguồn sự thật. */
+  cultivationExp: number;
+  questState: QuestState;
+  questProgress: number;
+  harvestedHerbs: string[];
+}
+
+/**
+ * Bảng ngưỡng tu vi Luyện Khí tầng 1-9 (TASK-013), dùng chung client+server:
+ * tầng suy từ tu vi, không lưu trùng. Thưởng nhiệm vụ đầu = đúng ngưỡng tầng 2.
+ */
+export const CULTIVATION_STAGE_THRESHOLDS = [0, 100, 250, 450, 700, 1000, 1400, 1900, 2500] as const;
+export const QUEST_NAME = "Linh thảo đầu mùa" as const;
+export const QUEST_HERB_COUNT = 3 as const;
+export const QUEST_REWARD_EXP = CULTIVATION_STAGE_THRESHOLDS[1];
+/** Tọa thiền: tu vi cộng mỗi giây thời gian thật, server tick. */
+export const MEDITATION_EXP_PER_SECOND = 1 as const;
+
+export type QuestState = "none" | "active" | "done";
+
+/** Tầng Luyện Khí (1-9) suy từ tu vi; tu vi âm/hỏng coi như 0. */
+export function cultivationStage(exp: number): number {
+  const safe = Number.isFinite(exp) ? Math.max(0, Math.floor(exp)) : 0;
+  let stage = 1;
+  for (let i = 1; i < CULTIVATION_STAGE_THRESHOLDS.length; i += 1) {
+    if (safe >= CULTIVATION_STAGE_THRESHOLDS[i]!) stage = i + 1;
+  }
+  return stage;
+}
+
+export function realmLabelForExp(exp: number): string {
+  return `Luyện Khí tầng ${cultivationStage(exp)}`;
+}
+
+export function realmLabelForStage(stage: number): string {
+  const safe = Number.isFinite(stage) ? Math.min(9, Math.max(1, Math.floor(stage))) : 1;
+  return `Luyện Khí tầng ${safe}`;
+}
+
+/** Tu vi cần để lên tầng kế; null khi đã tầng 9. */
+export function nextStageThreshold(exp: number): number | null {
+  const stage = cultivationStage(exp);
+  return stage >= CULTIVATION_STAGE_THRESHOLDS.length ? null : CULTIVATION_STAGE_THRESHOLDS[stage]!;
+}
+
+/** Tiến độ thanh tu vi trong tầng hiện tại, 0..1. */
+export function stageProgress(exp: number): number {
+  const safe = Number.isFinite(exp) ? Math.max(0, exp) : 0;
+  const stage = cultivationStage(safe);
+  const floor = CULTIVATION_STAGE_THRESHOLDS[stage - 1]!;
+  const ceil = nextStageThreshold(safe);
+  if (ceil === null) return 1;
+  return clamp((safe - floor) / (ceil - floor), 0, 1);
+}
+
+/**
+ * Điểm cố định trên Thanh Khê Đảo (mặt đảo y=30, tâm 0,-180) dùng chung
+ * client render + server kiểm tra khoảng cách (TASK-013).
+ * Khớp ISLAND ở client: NPC (5,-172), bãi đáp (0,-166).
+ */
+export const ISLAND_SURFACE_Y = 30 as const;
+export const NPC_POSITION = { x: 5, z: -172 } as const;
+export const NPC_TALK_RADIUS = 4.5 as const;
+export const HERB_SPOTS = [
+  { id: "thanh-linh-1", x: -9, z: -189 },
+  { id: "thanh-linh-2", x: 12, z: -187 },
+  { id: "thanh-linh-3", x: -14, z: -176 },
+] as const;
+export type HerbId = (typeof HERB_SPOTS)[number]["id"];
+export const HERB_PICK_RADIUS = 3 as const;
+/** Vòng tọa thiền cạnh Trưởng thôn, ngoài bán kính nói chuyện để phím E không bị NPC chiếm. */
+export const MEDITATION_SPOT = { x: 9.5, z: -168 } as const;
+export const MEDITATION_RADIUS = 2.5 as const;
+
+export function herbSpotById(id: unknown): (typeof HERB_SPOTS)[number] | null {
+  return HERB_SPOTS.find((spot) => spot.id === id) ?? null;
+}
+
+/** Chuẩn hóa danh sách điểm đã hái từ DB/client: chỉ id hợp lệ, không trùng. */
+export function sanitizeHarvestedHerbs(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  const valid = new Set<string>(HERB_SPOTS.map((spot) => spot.id));
+  return [...new Set(input.filter((id): id is string => typeof id === "string" && valid.has(id)))];
 }
 
 const BLOCKED_NAME_PARTS = ["admin", "system", "fuck", "shit", "địt", "đụ", "lồn", "cặc"];
