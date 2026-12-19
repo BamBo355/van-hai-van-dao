@@ -1,8 +1,16 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Client, type Room } from "@colyseus/sdk";
-import { ZONE_ROOM, ZoneState, type PresenceUpdate } from "@van-hai/shared";
+import {
+  ROBE_COLORS,
+  START_REALM_LABEL,
+  ZONE_ROOM,
+  ZoneState,
+  type CharacterProfile,
+  type PresenceUpdate,
+  type RobeColorId,
+} from "@van-hai/shared";
 import { createScene } from "@/game/createScene";
 import type { RemotePlayerSnapshot } from "@/game/remotePlayers";
 import { useHudStore } from "@/hud/store";
@@ -28,22 +36,76 @@ function Compass({ heading }: { heading: number }) {
   );
 }
 
+const CHARACTER_ID_KEY = "van-hai:characterId";
+
+function apiBase(): string {
+  const ws = process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? "ws://localhost:2567";
+  return ws.replace(/^ws/, "http");
+}
+
 export default function PlayPage() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const hud = useHudStore();
+  // null = đang kiểm tra nhân vật đã lưu; "create" = chưa có, hiện màn tạo.
+  const [character, setCharacter] = useState<CharacterProfile | null | "create">(null);
+  const [nameInput, setNameInput] = useState("");
+  const [robeInput, setRobeInput] = useState<RobeColorId>("thanh");
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
-    if (!canvasRef.current) return;
+    const savedId = window.localStorage.getItem(CHARACTER_ID_KEY);
+    const load = savedId
+      ? fetch(`${apiBase()}/characters/${savedId}`)
+      : Promise.reject(new Error("chưa có nhân vật"));
+    load
+      .then(async (res) => {
+        if (!res.ok) throw new Error("not found");
+        const data = (await res.json()) as { character: CharacterProfile };
+        setCharacter(data.character);
+      })
+      .catch(() => {
+        window.localStorage.removeItem(CHARACTER_ID_KEY);
+        setCharacter("create");
+      });
+  }, []);
+
+  const submitCreate = async () => {
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const res = await fetch(`${apiBase()}/characters`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: nameInput, robeColor: robeInput }),
+      });
+      const data = (await res.json()) as { character?: CharacterProfile; error?: string };
+      if (!res.ok || !data.character) {
+        setCreateError(data.error ?? "Không tạo được nhân vật, thử lại sau.");
+        return;
+      }
+      window.localStorage.setItem(CHARACTER_ID_KEY, data.character.id);
+      setCharacter(data.character);
+    } catch {
+      setCreateError("Không nối được máy chủ game. Kiểm tra game-server đang chạy rồi thử lại.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!canvasRef.current || !character || character === "create") return;
     let cancelled = false;
     let room: Room<unknown, ZoneState> | null = null;
     const { setFlight, setLocked, setConnection, setZone } = useHudStore.getState();
+    useHudStore.getState().setCharacter(character.name, START_REALM_LABEL);
     const scene = createScene(canvasRef.current, setFlight, setLocked, (update: PresenceUpdate) => {
       room?.send("presence", update);
-    });
+    }, character);
     setConnection("connecting");
     const endpoint = process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? "ws://localhost:2567";
     new Client(endpoint)
-      .joinOrCreate(ZONE_ROOM, {}, ZoneState)
+      .joinOrCreate(ZONE_ROOM, { characterId: character.id }, ZoneState)
       .then((joined) => {
         room = joined as Room<unknown, ZoneState>;
         // Đăng ký handler ngay, kể cả khi effect đã cleanup (StrictMode):
@@ -75,6 +137,7 @@ export default function PlayPage() {
             snapshots.push({
               sessionId,
               name: player.name,
+              robeColor: player.robeColor,
               x: player.x, y: player.y, z: player.z,
               yaw: player.yaw, pitch: player.pitch, bank: player.bank,
               mode: player.mode === "walking" || player.mode === "landing" ? player.mode : "flying",
@@ -104,13 +167,19 @@ export default function PlayPage() {
       void room?.leave();
       scene.dispose();
     };
-  }, []);
+    // character đổi một lần khi tạo/khôi phục xong; scene dựng lại theo nhân vật.
+  }, [character]);
 
   return (
     <main className="relative h-screen w-screen overflow-hidden">
       <canvas ref={canvasRef} className="block h-full w-full" />
       <div className="pointer-events-none absolute left-4 top-4 max-w-[38vw] rounded-xl bg-white/80 px-4 py-3 text-sm shadow">
         <p className="font-semibold">{hud.location}</p>
+        {hud.characterName && (
+          <p className="whitespace-nowrap font-medium text-teal-800">
+            {hud.characterName} · {hud.realmLabel}
+          </p>
+        )}
         <p>
           Máy chủ:{" "}
           {hud.connection === "online" ? "đã kết nối" : hud.connection === "connecting" ? "đang kết nối…" : "chưa kết nối"}
@@ -172,7 +241,55 @@ export default function PlayPage() {
           <p className="mt-3 text-xs text-slate-500">E, Enter hoặc nút ✕ — đóng thoại</p>
         </div>
       )}
-      {!hud.locked && (
+      {character === null && (
+        <div className="absolute inset-0 flex items-center justify-center bg-sky-100/60">
+          <p className="rounded-2xl bg-white/90 px-8 py-6 font-semibold shadow-lg">Đang tìm nhân vật của đạo hữu…</p>
+        </div>
+      )}
+      {character === "create" && (
+        <div className="absolute inset-0 flex items-center justify-center bg-sky-100/60">
+          <div className="w-[min(420px,92vw)] rounded-2xl bg-white/95 px-8 py-6 shadow-lg">
+            <p className="text-center text-xl font-bold">Tạo nhân vật</p>
+            <p className="mt-1 text-center text-sm text-slate-600">
+              Đặt đạo hiệu, chọn màu áo — cảnh giới khởi đầu Luyện Khí tầng 1.
+            </p>
+            <label className="mt-5 block text-sm font-medium" htmlFor="dao-hieu">Đạo hiệu</label>
+            <input
+              id="dao-hieu"
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void submitCreate(); }}
+              placeholder="Ví dụ: Thanh Phong"
+              maxLength={16}
+              className="mt-1 w-full rounded-xl border border-slate-300 px-4 py-2.5 outline-none focus:border-teal-600"
+            />
+            <p className="mt-4 text-sm font-medium">Màu áo</p>
+            <div className="mt-2 flex gap-2">
+              {ROBE_COLORS.map((color) => (
+                <button
+                  key={color.id}
+                  type="button"
+                  title={color.name}
+                  aria-label={color.name}
+                  onClick={() => setRobeInput(color.id)}
+                  className={`h-10 w-10 rounded-full border-4 ${robeInput === color.id ? "border-teal-700" : "border-white shadow"}`}
+                  style={{ backgroundColor: `#${color.robe.toString(16).padStart(6, "0")}` }}
+                />
+              ))}
+            </div>
+            {createError && <p className="mt-3 text-sm font-medium text-red-600">{createError}</p>}
+            <button
+              type="button"
+              disabled={creating || nameInput.trim().length < 2}
+              onClick={() => void submitCreate()}
+              className="mt-6 w-full rounded-xl bg-teal-700 py-3 font-semibold text-white disabled:opacity-50"
+            >
+              {creating ? "Đang tạo…" : "Bước vào Biển Mây"}
+            </button>
+          </div>
+        </div>
+      )}
+      {character && character !== "create" && !hud.locked && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="rounded-2xl bg-white/85 px-8 py-6 text-center shadow-lg">
             <p className="text-xl font-bold">Ngự kiếm qua Biển Mây</p>

@@ -16,7 +16,7 @@ import { createInput } from "./input";
 import { ISLAND, canLand, canTakeOff, clampToIsland, distanceXZ, landingPosition, nearIsland, nearNpc, nearPad, shouldShowLandPrompt } from "./islandMath";
 import { createPlayer } from "./player";
 import { RemotePlayers, type RemotePlayerSnapshot } from "./remotePlayers";
-import { PRESENCE_SEND_HZ, type PresenceUpdate } from "@van-hai/shared";
+import { PRESENCE_SEND_HZ, robeColorById, type CharacterProfile, type PresenceUpdate } from "@van-hai/shared";
 import { createWorld } from "./world";
 
 export interface FlightHudSnapshot {
@@ -51,12 +51,14 @@ export function createScene(
   onHud: (snapshot: FlightHudSnapshot) => void,
   onLockChange: (locked: boolean) => void,
   onPresence?: (update: PresenceUpdate) => void,
+  character?: CharacterProfile | null,
 ): SceneHandle {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   const scene = new THREE.Scene();
   const world = createWorld(scene);
-  const player = createPlayer(scene);
+  const robe = robeColorById(character?.robeColor ?? "thanh");
+  const player = createPlayer(scene, { robe: robe.robe, scarf: robe.scarf });
   const remotePlayers = new RemotePlayers(scene);
   const rig = new CameraRig();
   const input = createInput(canvas, onLockChange);
@@ -70,9 +72,11 @@ export function createScene(
   resize();
   window.addEventListener("resize", resize);
 
-  const position = START.clone();
-  let theta = 0;
-  let thetaTarget = 0;
+  const position = character
+    ? new THREE.Vector3(character.position.x, character.position.y, character.position.z)
+    : START.clone();
+  let theta = character?.position.yaw ?? 0;
+  let thetaTarget = theta;
   let pitch = 0;
   let pitchTarget = 0;
   let bank = 0;
@@ -88,7 +92,8 @@ export function createScene(
   let lastSent: PresenceUpdate | null = null;
   let cameraKeyWasDown = false;
   let resetKeyWasDown = false;
-  let mode: "flying" | "walking" | "landing" = "flying";
+  let mode: "flying" | "walking" | "landing" = character?.position.mode === "walking" ? "walking" : "flying";
+  if (mode === "walking") player.setWalking(true);
   let landingT = 0;
   const landingFrom = new THREE.Vector3();
   let landPromptCooldown = 0;

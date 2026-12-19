@@ -1,7 +1,7 @@
 import { schema, t, type SchemaType } from "@colyseus/schema";
 
-/** Protocol v2 (TASK-010): thêm presence đồng bộ người chơi cùng zone. */
-export const PROTOCOL_VERSION = 2 as const;
+/** Protocol v3 (TASK-011): nhân vật thật (đạo hiệu + màu áo) thay tên tạm. */
+export const PROTOCOL_VERSION = 3 as const;
 
 /** Tên phòng zone đầu tiên: Biển Mây — Thanh Khê. */
 export const ZONE_ROOM = "zone-thanh-khe" as const;
@@ -29,7 +29,13 @@ export type ClientMessage =
   | { type: "presence"; update: PresenceUpdate };
 
 export type ServerMessage =
-  | { type: "welcome"; protocolVersion: typeof PROTOCOL_VERSION; sessionId: string; name: string }
+  | {
+      type: "welcome";
+      protocolVersion: typeof PROTOCOL_VERSION;
+      sessionId: string;
+      name: string;
+      character: CharacterProfile | null;
+    }
   | { type: "pong"; sentAt: number; serverTime: number };
 
 export function isProtocolCompatible(version: number): boolean {
@@ -40,6 +46,7 @@ export function isProtocolCompatible(version: number): boolean {
 export const PlayerState = schema(
   {
     name: t.string(),
+    robeColor: t.string(),
     x: t.number(),
     y: t.number(),
     z: t.number(),
@@ -114,6 +121,69 @@ export function sanitizePresence(input: unknown): PresenceUpdate | null {
     mode: raw.mode,
     speed: clamp(raw.speed as number, 0, ZONE_BOUNDS.maxSpeed),
   };
+}
+
+/** Màu áo chọn khi tạo nhân vật; id lưu DB, hex dùng render client. */
+export const ROBE_COLORS = [
+  { id: "thanh", name: "Thanh y", robe: 0x3e6b8f, scarf: 0xc94f4f },
+  { id: "tu", name: "Tử y", robe: 0x7a4a8f, scarf: 0xf2c14e },
+  { id: "luc", name: "Lục y", robe: 0x2e7d5b, scarf: 0xf2f2f2 },
+  { id: "xich", name: "Xích y", robe: 0xa8542e, scarf: 0x3d7ea6 },
+  { id: "huyen", name: "Huyền y", robe: 0x555f7a, scarf: 0xc94f4f },
+] as const;
+export type RobeColorId = (typeof ROBE_COLORS)[number]["id"];
+
+export function isRobeColorId(value: unknown): value is RobeColorId {
+  return typeof value === "string" && ROBE_COLORS.some((c) => c.id === value);
+}
+
+export function robeColorById(id: string) {
+  return ROBE_COLORS.find((c) => c.id === id) ?? ROBE_COLORS[0];
+}
+
+/** Cảnh giới khởi đầu của mọi nhân vật mới; server quyết định, client không gửi. */
+export const START_REALM = "luyen-khi" as const;
+export const START_REALM_STAGE = 1 as const;
+export const START_REALM_LABEL = "Luyện Khí tầng 1" as const;
+
+export interface CharacterPosition {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  mode: PlayerMode;
+}
+
+/** Hồ sơ nhân vật server trả về client (TASK-011). */
+export interface CharacterProfile {
+  id: string;
+  name: string;
+  robeColor: RobeColorId;
+  realm: string;
+  realmStage: number;
+  position: CharacterPosition;
+}
+
+const BLOCKED_NAME_PARTS = ["admin", "system", "fuck", "shit", "địt", "đụ", "lồn", "cặc"];
+
+/**
+ * Chuẩn hóa + kiểm tra đạo hiệu: 2–16 ký tự chữ/số/khoảng trắng,
+ * không ký tự đặc biệt, không từ cấm. Trả tên đã chuẩn hóa hoặc null.
+ */
+export function validateCharacterName(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const name = input.trim().replace(/\s+/g, " ");
+  if (name.length < 2 || name.length > 16) return null;
+  if (!/^[\p{L}\p{N} ]+$/u.test(name)) return null;
+  if (!/\p{L}/u.test(name)) return null;
+  const lower = name.toLowerCase();
+  if (BLOCKED_NAME_PARTS.some((part) => lower.includes(part))) return null;
+  return name;
+}
+
+/** Khóa so trùng đạo hiệu: không phân biệt hoa thường/dấu cách thừa. */
+export function characterNameKey(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 /** Tên hiển thị tạm khi chưa có auth: "Đạo hữu 1234" theo sessionId. */
