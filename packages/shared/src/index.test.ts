@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  CULTIVATION_STAGE_THRESHOLDS,
+  HERB_SPOTS,
   PROTOCOL_VERSION,
+  QUEST_REWARD_EXP,
   ZONE_BOUNDS,
+  cultivationStage,
+  realmLabelForExp,
+  sanitizeHarvestedHerbs,
+  stageProgress,
   interpolatePresence,
   isProtocolCompatible,
   sanitizePresence,
@@ -14,9 +21,9 @@ import {
 
 describe("protocol", () => {
   it("khóa protocol_version hiện tại", () => {
-    expect(PROTOCOL_VERSION).toBe(3);
-    expect(isProtocolCompatible(3)).toBe(true);
-    expect(isProtocolCompatible(2)).toBe(false);
+    expect(PROTOCOL_VERSION).toBe(4);
+    expect(isProtocolCompatible(4)).toBe(true);
+    expect(isProtocolCompatible(3)).toBe(false);
     expect(isProtocolCompatible(999)).toBe(false);
   });
 });
@@ -96,5 +103,31 @@ describe("validateCharacterName (TASK-011)", () => {
     expect(isRobeColorId("thanh")).toBe(true);
     expect(isRobeColorId("hong")).toBe(false);
     expect(isRobeColorId(123)).toBe(false);
+  });
+});
+
+describe("tu vi / ngưỡng đột phá (TASK-013)", () => {
+  it("tầng suy từ tu vi, thưởng nhiệm vụ đủ đột phá tầng 2", () => {
+    expect(cultivationStage(0)).toBe(1);
+    expect(cultivationStage(QUEST_REWARD_EXP - 1)).toBe(1);
+    expect(cultivationStage(QUEST_REWARD_EXP)).toBe(2);
+    expect(realmLabelForExp(QUEST_REWARD_EXP)).toBe("Luyện Khí tầng 2");
+    expect(cultivationStage(CULTIVATION_STAGE_THRESHOLDS[8]!)).toBe(9);
+    expect(cultivationStage(999999)).toBe(9);
+    expect(cultivationStage(-5)).toBe(1);
+    expect(cultivationStage(Number.NaN)).toBe(1);
+  });
+  it("thanh tu vi chạy trong tầng hiện tại", () => {
+    expect(stageProgress(0)).toBe(0);
+    expect(stageProgress(50)).toBeCloseTo(0.5);
+    expect(stageProgress(QUEST_REWARD_EXP)).toBe(0);
+    expect(stageProgress(999999)).toBe(1);
+  });
+  it("3 điểm linh thảo cố định, danh sách đã hái được chuẩn hóa", () => {
+    expect(HERB_SPOTS).toHaveLength(3);
+    expect(sanitizeHarvestedHerbs([HERB_SPOTS[0].id, HERB_SPOTS[0].id, "gia", 42])).toEqual([
+      HERB_SPOTS[0].id,
+    ]);
+    expect(sanitizeHarvestedHerbs("khong-phai-mang")).toEqual([]);
   });
 });

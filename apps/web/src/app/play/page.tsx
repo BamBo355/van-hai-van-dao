@@ -3,15 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Client, type Room } from "@colyseus/sdk";
 import {
+  QUEST_HERB_COUNT,
+  QUEST_NAME,
   ROBE_COLORS,
-  START_REALM_LABEL,
   ZONE_ROOM,
   ZoneState,
+  nextStageThreshold,
+  realmLabelForExp,
+  stageProgress,
   type CharacterProfile,
   type PresenceUpdate,
+  type ProgressionUpdate,
   type RobeColorId,
 } from "@van-hai/shared";
-import { createScene } from "@/game/createScene";
+import { createScene, type QuestAction } from "@/game/createScene";
 import type { RemotePlayerSnapshot } from "@/game/remotePlayers";
 import { useHudStore } from "@/hud/store";
 
@@ -97,11 +102,29 @@ export default function PlayPage() {
     if (!canvasRef.current || !character || character === "create") return;
     let cancelled = false;
     let room: Room<unknown, ZoneState> | null = null;
-    const { setFlight, setLocked, setConnection, setZone } = useHudStore.getState();
-    useHudStore.getState().setCharacter(character.name, START_REALM_LABEL);
-    const scene = createScene(canvasRef.current, setFlight, setLocked, (update: PresenceUpdate) => {
-      room?.send("presence", update);
-    }, character);
+    const { setFlight, setLocked, setConnection, setZone, setProgression } = useHudStore.getState();
+    useHudStore.getState().setCharacter(character.name, realmLabelForExp(character.cultivationExp));
+    setProgression({
+      cultivationExp: character.cultivationExp,
+      realmLabel: realmLabelForExp(character.cultivationExp),
+      questState: character.questState,
+      questProgress: character.questProgress,
+      meditating: false,
+      progressionNotice: null,
+    });
+    let progressionNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+    const scene = createScene(
+      canvasRef.current,
+      setFlight,
+      setLocked,
+      (update: PresenceUpdate) => {
+        room?.send("presence", update);
+      },
+      character,
+      (action: QuestAction) => {
+        room?.send(action.type, action.type === "quest_harvest" ? { herbId: action.herbId } : {});
+      },
+    );
     setConnection("connecting");
     const endpoint = process.env.NEXT_PUBLIC_GAME_SERVER_URL ?? "ws://localhost:2567";
     new Client(endpoint)
@@ -112,6 +135,33 @@ export default function PlayPage() {
         // welcome tới mà chưa có handler sẽ bị SDK cảnh báo.
         room.onMessage("welcome", () => {
           if (!cancelled) setConnection("online");
+        });
+        room.onMessage("progression", (update: ProgressionUpdate) => {
+          if (cancelled) return;
+          scene.setProgression(update);
+          setProgression({
+            cultivationExp: update.cultivationExp,
+            realmLabel: realmLabelForExp(update.cultivationExp),
+            questState: update.questState,
+            questProgress: update.questProgress,
+            meditating: update.meditating,
+            progressionNotice: update.notice ?? useHudStore.getState().progressionNotice,
+          });
+          if (update.notice) {
+            if (progressionNoticeTimer) clearTimeout(progressionNoticeTimer);
+            progressionNoticeTimer = setTimeout(
+              () =>
+                setProgression({
+                  cultivationExp: useHudStore.getState().cultivationExp,
+                  realmLabel: useHudStore.getState().realmLabel ?? realmLabelForExp(update.cultivationExp),
+                  questState: useHudStore.getState().questState,
+                  questProgress: useHudStore.getState().questProgress,
+                  meditating: useHudStore.getState().meditating,
+                  progressionNotice: null,
+                }),
+              5000,
+            );
+          }
         });
         if (cancelled) {
           void room.leave();
@@ -142,6 +192,8 @@ export default function PlayPage() {
               yaw: player.yaw, pitch: player.pitch, bank: player.bank,
               mode: player.mode === "walking" || player.mode === "landing" ? player.mode : "flying",
               speed: player.speed,
+              realmStage: player.realmStage,
+              meditating: player.meditating,
               at: now,
             });
           });
@@ -189,6 +241,33 @@ export default function PlayPage() {
         <p className="mt-1 whitespace-nowrap text-teal-800">
           ◆ {hud.targetName} · {hud.targetDistance} m
         </p>
+        {hud.characterName && (
+          <>
+            <div className="mt-2">
+              <div className="h-2 overflow-hidden rounded bg-slate-300">
+                <div
+                  className="h-full bg-amber-500 transition-[width] duration-300"
+                  style={{ width: `${stageProgress(hud.cultivationExp) * 100}%` }}
+                />
+              </div>
+              <p className="mt-1 whitespace-nowrap text-xs text-slate-600">
+                Tu vi {hud.cultivationExp}
+                {nextStageThreshold(hud.cultivationExp) !== null
+                  ? ` / ${nextStageThreshold(hud.cultivationExp)}`
+                  : " (đỉnh Luyện Khí)"}
+                {hud.meditating ? " · đang tọa thiền" : ""}
+              </p>
+            </div>
+            <p className="mt-1 font-medium text-teal-900">
+              {hud.questState === "none" && `Nhiệm vụ: gặp Trưởng thôn nhận "${QUEST_NAME}"`}
+              {hud.questState === "active" &&
+                (hud.questProgress >= QUEST_HERB_COUNT
+                  ? `Nhiệm vụ "${QUEST_NAME}": quay lại trả Trưởng thôn`
+                  : `Nhiệm vụ "${QUEST_NAME}": hái Thanh Linh Thảo ${hud.questProgress}/${QUEST_HERB_COUNT}`)}
+              {hud.questState === "done" && "Tọa thiền cạnh Trưởng thôn để tăng tu vi"}
+            </p>
+          </>
+        )}
         {hud.boundary && <p className="mt-1 font-medium text-amber-700">Sắp tới biên Biển Mây, kiếm tự lái về trung tâm</p>}
       </div>
       <Compass heading={hud.heading} />
@@ -212,6 +291,11 @@ export default function PlayPage() {
           <p className="mt-1 text-xs text-slate-600">Tăng tốc (Space)</p>
         </div>
       </div>
+      {hud.progressionNotice && (
+        <div className="pointer-events-none absolute bottom-40 left-1/2 w-[min(560px,92vw)] -translate-x-1/2 rounded-2xl bg-amber-50/95 px-5 py-3 text-center text-sm font-semibold text-amber-900 shadow">
+          {hud.progressionNotice}
+        </div>
+      )}
       {hud.prompt && hud.locked && (
         <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-full bg-teal-700/90 px-5 py-2 text-sm font-semibold text-white shadow">
           {hud.prompt}
@@ -230,14 +314,37 @@ export default function PlayPage() {
               ✕
             </button>
           </div>
-          <p className="mt-2 text-sm leading-6">
-            Đạo hữu ngự kiếm tới được Thanh Khê Thôn, quả là có duyên. Thôn ta nằm giữa Biển Mây, dân làng sống
-            nhờ linh khí quanh đảo, dạo này yêu thú quanh vùng bỗng nhiều hơn trước.
-          </p>
-          <p className="mt-2 text-sm leading-6">
-            <span className="font-semibold">Nhiệm vụ đầu tiên:</span> bay một vòng quanh đảo, ghi nhớ vị trí bãi
-            đáp và cổng đá, rồi quay lại gặp ta. Tu hành bắt đầu từ việc hiểu rõ nơi mình đứng.
-          </p>
+          {hud.questState === "none" && (
+            <>
+              <p className="mt-2 text-sm leading-6">
+                Đạo hữu ngự kiếm tới được Thanh Khê Thôn, quả là có duyên. Thôn ta nằm giữa Biển Mây, dân làng
+                sống nhờ linh khí quanh đảo.
+              </p>
+              <p className="mt-2 text-sm leading-6">
+                <span className="font-semibold">Nhiệm vụ &ldquo;{QUEST_NAME}&rdquo;:</span> quanh đảo có {QUEST_HERB_COUNT} cây
+                Thanh Linh Thảo phát sáng. Hái đủ rồi quay lại gặp ta, ta truyền tu vi giúp đạo hữu đột phá Luyện
+                Khí tầng 2.
+              </p>
+            </>
+          )}
+          {hud.questState === "active" && hud.questProgress < QUEST_HERB_COUNT && (
+            <p className="mt-2 text-sm leading-6">
+              Thanh Linh Thảo mọc quanh đảo, lá phát sáng xanh ngọc. Đạo hữu đã hái {hud.questProgress}/
+              {QUEST_HERB_COUNT} cây — tới gần cây rồi nhấn E để hái, đủ {QUEST_HERB_COUNT} cây thì quay lại gặp ta.
+            </p>
+          )}
+          {hud.questState === "active" && hud.questProgress >= QUEST_HERB_COUNT && (
+            <p className="mt-2 text-sm leading-6">
+              Đủ {QUEST_HERB_COUNT} cây Thanh Linh Thảo rồi. Linh khí trong thảo dược sẽ giúp đạo hữu phá vỡ bình
+              cảnh — nhận lấy tu vi này, Luyện Khí tầng 2 đang chờ.
+            </p>
+          )}
+          {hud.questState === "done" && (
+            <p className="mt-2 text-sm leading-6">
+              Đạo hữu đã bước vào {hud.realmLabel}. Muốn tu vi tăng thêm, hãy ngồi vào vòng tọa thiền ngay cạnh
+              ta — linh khí quanh đảo sẽ chậm rãi vào đan điền, đứng dậy bằng phím di chuyển.
+            </p>
+          )}
           <p className="mt-3 text-xs text-slate-500">E, Enter hoặc nút ✕ — đóng thoại</p>
         </div>
       )}

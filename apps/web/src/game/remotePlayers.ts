@@ -1,5 +1,11 @@
 import * as THREE from "three";
-import { interpolatePresence, robeColorById, type PresenceSample, type PresenceUpdate } from "@van-hai/shared";
+import {
+  interpolatePresence,
+  realmLabelForStage,
+  robeColorById,
+  type PresenceSample,
+  type PresenceUpdate,
+} from "@van-hai/shared";
 import { createPlayer, type PlayerRig } from "./player";
 
 /** Ảnh chụp một người chơi khác từ state server, kèm thời điểm nhận. */
@@ -7,37 +13,58 @@ export interface RemotePlayerSnapshot extends PresenceUpdate {
   sessionId: string;
   name: string;
   robeColor: string;
+  /** Cảnh giới thật từ server (TASK-013). */
+  realmStage: number;
+  meditating: boolean;
   at: number;
 }
 
 interface RemoteEntry {
   rig: PlayerRig;
   label: THREE.Sprite;
+  labelText: string;
+  redrawLabel: (text: string) => void;
   prev: PresenceSample;
   next: PresenceSample;
   walking: boolean;
 }
 
-function makeNameLabel(text: string): { sprite: THREE.Sprite; dispose: () => void } {
+function makeNameLabel(text: string): {
+  sprite: THREE.Sprite;
+  redraw: (text: string) => void;
+  dispose: () => void;
+} {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
-  canvas.height = 128;
+  canvas.height = 160;
   const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "rgba(255,255,255,0.88)";
-  ctx.beginPath();
-  ctx.roundRect(56, 24, 400, 80, 24);
-  ctx.fill();
-  ctx.fillStyle = "#134e4a";
-  ctx.font = "bold 44px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(text, 256, 66);
   const texture = new THREE.CanvasTexture(canvas);
+  const redraw = (value: string) => {
+    const [name, realm] = value.split("\n");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "rgba(255,255,255,0.88)";
+    ctx.beginPath();
+    ctx.roundRect(56, 16, 400, realm ? 128 : 80, 24);
+    ctx.fill();
+    ctx.fillStyle = "#134e4a";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "bold 44px sans-serif";
+    ctx.fillText(name ?? value, 256, realm ? 58 : 56);
+    if (realm) {
+      ctx.font = "600 34px sans-serif";
+      ctx.fillStyle = "#0f766e";
+      ctx.fillText(realm, 256, 112);
+    }
+    texture.needsUpdate = true;
+  };
+  redraw(text);
   const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
   const sprite = new THREE.Sprite(material);
-  sprite.scale.set(4.4, 1.1, 1);
+  sprite.scale.set(4.4, 1.4, 1);
   return {
     sprite,
+    redraw,
     dispose: () => {
       texture.dispose();
       material.dispose();
@@ -61,17 +88,30 @@ export class RemotePlayers {
     for (const snap of snapshots) {
       seen.add(snap.sessionId);
       const sample: PresenceSample = { ...snap };
+      const labelText = `${snap.name}\n${realmLabelForStage(snap.realmStage)}${snap.meditating ? " · tọa thiền" : ""}`;
       const existing = this.entries.get(snap.sessionId);
       if (existing) {
         existing.prev = existing.next;
         existing.next = sample;
+        if (existing.labelText !== labelText) {
+          existing.labelText = labelText;
+          existing.redrawLabel(labelText);
+        }
       } else {
         const robe = robeColorById(snap.robeColor);
         const rig = createPlayer(this.scene, { robe: robe.robe, scarf: robe.scarf });
-        const label = makeNameLabel(snap.name);
+        const label = makeNameLabel(labelText);
         this.scene.add(label.sprite);
         this.disposers.set(snap.sessionId, label.dispose);
-        this.entries.set(snap.sessionId, { rig, label: label.sprite, prev: sample, next: sample, walking: false });
+        this.entries.set(snap.sessionId, {
+          rig,
+          label: label.sprite,
+          labelText,
+          redrawLabel: label.redraw,
+          prev: sample,
+          next: sample,
+          walking: false,
+        });
       }
     }
     for (const [sessionId, entry] of this.entries) {

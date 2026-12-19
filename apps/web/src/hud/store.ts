@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { QuestState } from "@van-hai/shared";
 import type { FlightHudSnapshot } from "@/game/createScene";
 
 interface HudState extends FlightHudSnapshot {
@@ -10,9 +11,23 @@ interface HudState extends FlightHudSnapshot {
   /** Đạo hiệu + cảnh giới của chính mình (TASK-011). */
   characterName: string | null;
   realmLabel: string | null;
+  /** Tu vi + nhiệm vụ đầu tiên (TASK-013), server gửi về. */
+  cultivationExp: number;
+  questState: QuestState;
+  questProgress: number;
+  meditating: boolean;
+  progressionNotice: string | null;
   setConnection: (connection: HudState["connection"]) => void;
   setZone: (zoneCount: number, zoneNotice: string | null) => void;
   setCharacter: (characterName: string | null, realmLabel: string | null) => void;
+  setProgression: (progression: {
+    cultivationExp: number;
+    realmLabel: string;
+    questState: QuestState;
+    questProgress: number;
+    meditating: boolean;
+    progressionNotice: string | null;
+  }) => void;
   setFlight: (snapshot: FlightHudSnapshot) => void;
   setLocked: (locked: boolean) => void;
 }
@@ -36,9 +51,15 @@ export const useHudStore = create<HudState>((set) => ({
   zoneNotice: null,
   characterName: null,
   realmLabel: null,
+  cultivationExp: 0,
+  questState: "none",
+  questProgress: 0,
+  meditating: false,
+  progressionNotice: null,
   setConnection: (connection) => set({ connection }),
   setZone: (zoneCount, zoneNotice) => set({ zoneCount, zoneNotice }),
   setCharacter: (characterName, realmLabel) => set({ characterName, realmLabel }),
+  setProgression: (progression) => set(progression),
   setFlight: (snapshot) => set(snapshot),
   setLocked: (locked) => set({ locked }),
 }));
