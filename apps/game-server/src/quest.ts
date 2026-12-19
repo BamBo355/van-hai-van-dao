@@ -1,7 +1,8 @@
 import {
   HERB_PICK_RADIUS,
   ISLAND_SURFACE_Y,
-  MEDITATION_EXP_PER_SECOND,
+  MEDITATION_FULL_RATE_SECONDS,
+  meditationExpGain,
   MEDITATION_RADIUS,
   MEDITATION_SPOT,
   NPC_POSITION,
@@ -37,6 +38,8 @@ export interface QuestSessionState {
   meditating: boolean;
   /** Vị trí bắt đầu tọa thiền để phát hiện di chuyển mà dừng. */
   meditationAnchor: { x: number; z: number } | null;
+  /** Số giây đã tọa thiền liên tục, để giảm tốc sau 60s (TASK-014). */
+  meditationSeconds: number;
 }
 
 export interface QuestActionResult {
@@ -47,7 +50,7 @@ export interface QuestActionResult {
 }
 
 export function newQuestSession(progression: CharacterProgression): QuestSessionState {
-  return { progression: normalizeProgression(progression), meditating: false, meditationAnchor: null };
+  return { progression: normalizeProgression(progression), meditating: false, meditationAnchor: null, meditationSeconds: 0 };
 }
 
 function toUpdate(session: QuestSessionState, notice?: string, breakthrough = false): ProgressionUpdate {
@@ -59,6 +62,7 @@ function toUpdate(session: QuestSessionState, notice?: string, breakthrough = fa
     questProgress: p.questProgress,
     harvestedHerbs: [...p.harvestedHerbs],
     meditating: session.meditating,
+    meditationSlowed: session.meditating && session.meditationSeconds >= MEDITATION_FULL_RATE_SECONDS,
     ...(notice ? { notice } : {}),
     ...(breakthrough ? { breakthrough: true } : {}),
   };
@@ -181,6 +185,7 @@ export function startMeditation(
   }
   session.meditating = true;
   session.meditationAnchor = { x: pos.x, z: pos.z };
+  session.meditationSeconds = 0;
   return {
     ok: true,
     changed: false,
@@ -192,6 +197,7 @@ export function stopMeditation(session: QuestSessionState, notice?: string): Que
   const was = session.meditating;
   session.meditating = false;
   session.meditationAnchor = null;
+  session.meditationSeconds = 0;
   return {
     ok: was,
     changed: false,
@@ -214,10 +220,15 @@ export function meditationTick(
     return stopMeditation(session, "Tọa thiền gián đoạn vì đạo hữu đã di chuyển.");
   }
   const stageBefore = cultivationStage(session.progression.cultivationExp);
-  session.progression = normalizeProgression({
-    ...session.progression,
-    cultivationExp: session.progression.cultivationExp + MEDITATION_EXP_PER_SECOND,
-  });
+  const gain = meditationExpGain(session.meditationSeconds);
+  session.meditationSeconds += 1;
+  const justSlowed = session.meditationSeconds === MEDITATION_FULL_RATE_SECONDS;
+  if (gain > 0) {
+    session.progression = normalizeProgression({
+      ...session.progression,
+      cultivationExp: session.progression.cultivationExp + gain,
+    });
+  }
   const stageAfter = cultivationStage(session.progression.cultivationExp);
   if (stageAfter > stageBefore) {
     return {
@@ -230,5 +241,14 @@ export function meditationTick(
       ),
     };
   }
-  return { ok: true, changed: true, update: toUpdate(session) };
+  return {
+    ok: true,
+    changed: gain > 0,
+    update: toUpdate(
+      session,
+      justSlowed
+        ? "Linh khí quanh vòng đã loãng — tọa thiền chậm dần, từ giờ +1 tu vi mỗi 5 giây."
+        : undefined,
+    ),
+  };
 }

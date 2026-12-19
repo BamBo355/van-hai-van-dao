@@ -110,9 +110,12 @@ export default function PlayPage() {
       questState: character.questState,
       questProgress: character.questProgress,
       meditating: false,
+      meditationSlowed: false,
       progressionNotice: null,
+      breakthroughLabel: null,
     });
     let progressionNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+    let breakthroughTimer: ReturnType<typeof setTimeout> | null = null;
     const scene = createScene(
       canvasRef.current,
       setFlight,
@@ -145,8 +148,28 @@ export default function PlayPage() {
             questState: update.questState,
             questProgress: update.questProgress,
             meditating: update.meditating,
+            meditationSlowed: update.meditationSlowed ?? false,
             progressionNotice: update.notice ?? useHudStore.getState().progressionNotice,
+            breakthroughLabel: update.breakthrough
+              ? `Đột phá ${realmLabelForExp(update.cultivationExp)}!`
+              : useHudStore.getState().breakthroughLabel,
           });
+          if (update.breakthrough) {
+            if (breakthroughTimer) clearTimeout(breakthroughTimer);
+            breakthroughTimer = setTimeout(() => {
+              const state = useHudStore.getState();
+              setProgression({
+                cultivationExp: state.cultivationExp,
+                realmLabel: state.realmLabel ?? realmLabelForExp(update.cultivationExp),
+                questState: state.questState,
+                questProgress: state.questProgress,
+                meditating: state.meditating,
+                meditationSlowed: state.meditationSlowed,
+                progressionNotice: state.progressionNotice,
+                breakthroughLabel: null,
+              });
+            }, 2500);
+          }
           if (update.notice) {
             if (progressionNoticeTimer) clearTimeout(progressionNoticeTimer);
             progressionNoticeTimer = setTimeout(
@@ -157,7 +180,9 @@ export default function PlayPage() {
                   questState: useHudStore.getState().questState,
                   questProgress: useHudStore.getState().questProgress,
                   meditating: useHudStore.getState().meditating,
+                  meditationSlowed: useHudStore.getState().meditationSlowed,
                   progressionNotice: null,
+                  breakthroughLabel: useHudStore.getState().breakthroughLabel,
                 }),
               5000,
             );
@@ -255,7 +280,11 @@ export default function PlayPage() {
                 {nextStageThreshold(hud.cultivationExp) !== null
                   ? ` / ${nextStageThreshold(hud.cultivationExp)}`
                   : " (đỉnh Luyện Khí)"}
-                {hud.meditating ? " · đang tọa thiền" : ""}
+                {hud.meditating
+                  ? hud.meditationSlowed
+                    ? " · tọa thiền chậm dần (+1/5s)"
+                    : " · đang tọa thiền"
+                  : ""}
               </p>
             </div>
             <p className="mt-1 font-medium text-teal-900">
@@ -291,6 +320,11 @@ export default function PlayPage() {
           <p className="mt-1 text-xs text-slate-600">Tăng tốc (Space)</p>
         </div>
       </div>
+      {hud.breakthroughLabel && (
+        <div className="pointer-events-none absolute left-1/2 top-[30%] -translate-x-1/2 whitespace-nowrap rounded-full bg-amber-400/90 px-8 py-3 text-2xl font-bold text-amber-950 shadow-xl">
+          {hud.breakthroughLabel}
+        </div>
+      )}
       {hud.progressionNotice && (
         <div className="pointer-events-none absolute bottom-40 left-1/2 w-[min(560px,92vw)] -translate-x-1/2 rounded-2xl bg-amber-50/95 px-5 py-3 text-center text-sm font-semibold text-amber-900 shadow">
           {hud.progressionNotice}

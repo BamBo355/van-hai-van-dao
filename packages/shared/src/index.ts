@@ -41,6 +41,8 @@ export interface ProgressionUpdate {
   questProgress: number;
   harvestedHerbs: string[];
   meditating: boolean;
+  /** Tọa thiền đã qua 60s liên tục, tốc độ giảm còn +1/5s (TASK-014). */
+  meditationSlowed?: boolean;
   /** Thông báo cho người chơi (nhận/hái/trả/từ chối/đột phá), nếu có. */
   notice?: string;
   /** true đúng nhịp tầng tăng để client chạy hiệu ứng đột phá. */
@@ -202,6 +204,20 @@ export const QUEST_HERB_COUNT = 3 as const;
 export const QUEST_REWARD_EXP = CULTIVATION_STAGE_THRESHOLDS[1];
 /** Tọa thiền: tu vi cộng mỗi giây thời gian thật, server tick. */
 export const MEDITATION_EXP_PER_SECOND = 1 as const;
+/** Giới hạn mềm tọa thiền (TASK-014): 60s đầu +1/giây, sau đó +1 mỗi 5 giây. */
+export const MEDITATION_FULL_RATE_SECONDS = 60 as const;
+export const MEDITATION_SLOWED_INTERVAL_SECONDS = 5 as const;
+
+/**
+ * Tu vi cộng ở nhịp tọa thiền thứ (secondsBefore + 1), secondsBefore là số
+ * giây đã ngồi liên tục trước nhịp này. Vẫn đột phá được khi đã giảm tốc.
+ */
+export function meditationExpGain(secondsBefore: number): number {
+  const before = Number.isFinite(secondsBefore) ? Math.max(0, Math.floor(secondsBefore)) : 0;
+  if (before < MEDITATION_FULL_RATE_SECONDS) return MEDITATION_EXP_PER_SECOND;
+  const slowedTick = before - MEDITATION_FULL_RATE_SECONDS + 1;
+  return slowedTick % MEDITATION_SLOWED_INTERVAL_SECONDS === 0 ? MEDITATION_EXP_PER_SECOND : 0;
+}
 
 export type QuestState = "none" | "active" | "done";
 
