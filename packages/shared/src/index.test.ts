@@ -6,14 +6,17 @@ import {
   isProtocolCompatible,
   sanitizePresence,
   tempDisplayName,
+  validateCharacterName,
+  characterNameKey,
+  isRobeColorId,
   type PresenceSample,
 } from "./index.js";
 
 describe("protocol", () => {
   it("khóa protocol_version hiện tại", () => {
-    expect(PROTOCOL_VERSION).toBe(2);
-    expect(isProtocolCompatible(2)).toBe(true);
-    expect(isProtocolCompatible(1)).toBe(false);
+    expect(PROTOCOL_VERSION).toBe(3);
+    expect(isProtocolCompatible(3)).toBe(true);
+    expect(isProtocolCompatible(2)).toBe(false);
     expect(isProtocolCompatible(999)).toBe(false);
   });
 });
@@ -70,5 +73,28 @@ describe("interpolatePresence", () => {
     const capped = interpolatePresence(prev, next, 1250);
     expect(far.x).toBeCloseTo(capped.x);
     expect(far.mode).toBe("walking");
+  });
+});
+
+describe("validateCharacterName (TASK-011)", () => {
+  it("chuẩn hóa khoảng trắng và giữ dấu tiếng Việt", () => {
+    expect(validateCharacterName("  Thanh   Phong ")).toBe("Thanh Phong");
+    expect(validateCharacterName("Linh Nhãn")).toBe("Linh Nhãn");
+  });
+  it("chặn tên ngắn/dài/ký tự đặc biệt/toàn số/từ cấm", () => {
+    expect(validateCharacterName("A")).toBeNull();
+    expect(validateCharacterName("Tên Rất Dài Hơn Mười Sáu Ký Tự")).toBeNull();
+    expect(validateCharacterName("Phong!@#")).toBeNull();
+    expect(validateCharacterName("12345")).toBeNull();
+    expect(validateCharacterName("admin123")).toBeNull();
+    expect(validateCharacterName(null)).toBeNull();
+  });
+  it("khóa so trùng không phân biệt hoa thường", () => {
+    expect(characterNameKey("Thanh Phong")).toBe(characterNameKey("thanh  phong"));
+  });
+  it("màu áo chỉ nhận id trong palette", () => {
+    expect(isRobeColorId("thanh")).toBe(true);
+    expect(isRobeColorId("hong")).toBe(false);
+    expect(isRobeColorId(123)).toBe(false);
   });
 });

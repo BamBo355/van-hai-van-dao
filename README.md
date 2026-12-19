@@ -4,7 +4,7 @@ Game online tu tiên/tiên hiệp 3D trên trình duyệt: ngự kiếm trên bi
 
 ## Trạng thái
 
-Dự án đã scaffold monorepo (TASK-004): web Next.js, game server Colyseus, shared protocol và game-data mẫu chạy được đầu-cuối tối thiểu. Gameplay thật (bay, combat, tông môn) thuộc các task tiếp theo.
+Đã có prototype bay ngự kiếm, đảo Thanh Khê đáp được + NPC, đồng bộ hai người chơi cùng zone và nhân vật có đạo hiệu lưu PostgreSQL (TASK-011). Combat/tông môn thuộc các task tiếp theo.
 
 ## Ba trụ cột trải nghiệm
 
@@ -38,6 +38,7 @@ Yêu cầu Node.js 24 LTS và npm 11.17.0 (pin trong `packageManager`, dùng `co
 ```bash
 npm ci
 docker compose up -d        # PostgreSQL + Redis cho dev
+cp .env.example .env        # DATABASE_URL cho game-server (migration tự chạy khi khởi động)
 npm run dev                 # web :3000 + game-server :2567
 ```
 

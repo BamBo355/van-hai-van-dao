@@ -1,11 +1,12 @@
 import * as THREE from "three";
-import { interpolatePresence, type PresenceSample, type PresenceUpdate } from "@van-hai/shared";
+import { interpolatePresence, robeColorById, type PresenceSample, type PresenceUpdate } from "@van-hai/shared";
 import { createPlayer, type PlayerRig } from "./player";
 
 /** Ảnh chụp một người chơi khác từ state server, kèm thời điểm nhận. */
 export interface RemotePlayerSnapshot extends PresenceUpdate {
   sessionId: string;
   name: string;
+  robeColor: string;
   at: number;
 }
 
@@ -15,20 +16,6 @@ interface RemoteEntry {
   prev: PresenceSample;
   next: PresenceSample;
   walking: boolean;
-}
-
-/** Màu áo/khăn cho người chơi khác, xoay vòng theo sessionId để dễ phân biệt. */
-const PALETTE = [
-  { robe: 0x7a4a8f, scarf: 0xf2c14e },
-  { robe: 0x2e7d5b, scarf: 0xf2f2f2 },
-  { robe: 0xa8542e, scarf: 0x3d7ea6 },
-  { robe: 0x555f7a, scarf: 0xc94f4f },
-];
-
-function paletteFor(sessionId: string) {
-  let hash = 0;
-  for (let i = 0; i < sessionId.length; i += 1) hash = (hash * 31 + sessionId.charCodeAt(i)) % 997;
-  return PALETTE[hash % PALETTE.length]!;
 }
 
 function makeNameLabel(text: string): { sprite: THREE.Sprite; dispose: () => void } {
@@ -79,7 +66,8 @@ export class RemotePlayers {
         existing.prev = existing.next;
         existing.next = sample;
       } else {
-        const rig = createPlayer(this.scene, paletteFor(snap.sessionId));
+        const robe = robeColorById(snap.robeColor);
+        const rig = createPlayer(this.scene, { robe: robe.robe, scarf: robe.scarf });
         const label = makeNameLabel(snap.name);
         this.scene.add(label.sprite);
         this.disposers.set(snap.sessionId, label.dispose);

@@ -6,8 +6,12 @@ import {
   ZoneState,
   sanitizePresence,
   tempDisplayName,
+  type CharacterProfile,
+  type PlayerMode,
   type ServerMessage,
 } from "@van-hai/shared";
+import { clampCharacterPosition, type CharacterRepository } from "../persistence/characters.js";
+import { getCharacterRepository } from "../persistence/db.js";
 
 /**
  * Phòng zone Biển Mây — Thanh Khê (TASK-010).
@@ -18,9 +22,29 @@ import {
  */
 export class ZoneRoom extends Room<{ state: ZoneState }> {
   private lastPresenceAt = new Map<string, number>();
+  /** sessionId -> characterId để lưu vị trí (TASK-011). */
+  private characterIds = new Map<string, string>();
+  private characters: CharacterRepository | null = null;
+  private saveTimer: ReturnType<typeof setInterval> | null = null;
 
-  override onCreate(): void {
+  private async savePositions(): Promise<void> {
+    if (!this.characters) return;
+    for (const [sessionId, characterId] of this.characterIds) {
+      const player = this.state.players.get(sessionId);
+      if (!player) continue;
+      const position = clampCharacterPosition({
+        x: player.x, y: player.y, z: player.z, yaw: player.yaw,
+        mode: player.mode as PlayerMode,
+      });
+      if (position) await this.characters.savePosition(characterId, position).catch(() => {});
+    }
+  }
+
+  override async onCreate(): Promise<void> {
     this.state = new ZoneState();
+    this.characters = await getCharacterRepository();
+    // Lưu vị trí theo nhịp thưa 10 giây; rời phòng lưu ngay ở onLeave.
+    this.saveTimer = setInterval(() => void this.savePositions(), 10_000);
 
     this.onMessage("ping", (client: Client, message: { sentAt?: unknown }) => {
       const pong: ServerMessage = {
@@ -51,14 +75,31 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
     });
   }
 
-  override onJoin(client: Client): void {
+  override async onJoin(client: Client, options?: { characterId?: unknown }): Promise<void> {
+    // Nhân vật thật nếu client gửi characterId hợp lệ; không thì tên tạm như TASK-010.
+    let character: CharacterProfile | null = null;
+    if (this.characters && typeof options?.characterId === "string") {
+      character = await this.characters.getById(options.characterId).catch(() => null);
+    }
     const player = new PlayerState();
-    player.name = tempDisplayName(client.sessionId);
-    // Điểm xuất phát khớp client, lệch ngang theo thứ tự vào để không chồng nhau.
-    player.x = (this.state.players.size % 5) * 6 - 12;
-    player.y = 20;
-    player.z = 40;
-    player.mode = "flying";
+    if (character) {
+      player.name = character.name;
+      player.robeColor = character.robeColor;
+      player.x = character.position.x;
+      player.y = character.position.y;
+      player.z = character.position.z;
+      player.yaw = character.position.yaw;
+      player.mode = character.position.mode;
+      this.characterIds.set(client.sessionId, character.id);
+    } else {
+      player.name = tempDisplayName(client.sessionId);
+      player.robeColor = "thanh";
+      // Điểm xuất phát khớp client, lệch ngang theo thứ tự vào để không chồng nhau.
+      player.x = (this.state.players.size % 5) * 6 - 12;
+      player.y = 20;
+      player.z = 40;
+      player.mode = "flying";
+    }
     this.state.players.set(client.sessionId, player);
 
     const welcome: ServerMessage = {
@@ -66,6 +107,7 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
       protocolVersion: PROTOCOL_VERSION,
       sessionId: client.sessionId,
       name: player.name,
+      character,
     };
     // Gửi ở tick kế tiếp: client chỉ đăng ký được handler sau khi
     // joinOrCreate() resolve, gửi ngay trong onJoin sẽ tới trước handler
@@ -73,8 +115,22 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
     this.clock.setTimeout(() => client.send("welcome", welcome), 0);
   }
 
-  override onLeave(client: Client): void {
+  override async onLeave(client: Client): Promise<void> {
+    const characterId = this.characterIds.get(client.sessionId);
+    const player = this.state.players.get(client.sessionId);
+    if (this.characters && characterId && player) {
+      const position = clampCharacterPosition({
+        x: player.x, y: player.y, z: player.z, yaw: player.yaw,
+        mode: player.mode as PlayerMode,
+      });
+      if (position) await this.characters.savePosition(characterId, position).catch(() => {});
+    }
     this.state.players.delete(client.sessionId);
     this.lastPresenceAt.delete(client.sessionId);
+    this.characterIds.delete(client.sessionId);
+  }
+
+  override onDispose(): void {
+    if (this.saveTimer) clearInterval(this.saveTimer);
   }
 }
