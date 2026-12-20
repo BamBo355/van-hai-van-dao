@@ -89,7 +89,12 @@ export function createScene(
   onAttack?: (beastId: string) => void,
 ): SceneHandle {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
+  // TASK-018: màu phim + bóng đổ mềm.
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   const world = createWorld(scene);
   const robe = robeColorById(character?.robeColor ?? "thanh");
@@ -146,7 +151,7 @@ export function createScene(
   // Vòng sáng đột phá quanh nhân vật, chạy một nhịp ngắn khi tầng tăng.
   const breakthroughRing = new THREE.Mesh(
     new THREE.TorusGeometry(1.4, 0.09, 10, 48),
-    new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
   );
   breakthroughRing.rotation.x = Math.PI / 2;
   breakthroughRing.visible = false;
@@ -369,7 +374,7 @@ export function createScene(
       player.group.rotation.x += Math.sin(swingT * Math.PI) * -0.55;
     }
     if (ownDead) player.group.rotation.z += Math.PI / 2.4;
-    player.scarf.rotation.x = -0.25 - speed / 60 + Math.sin(elapsed * 9) * 0.12 * (speed / flightConfig.cruiseSpeed);
+    player.animate(elapsed, speed / flightConfig.boostSpeed, mode === "walking");
 
     const positions = player.trailPositions;
     positions.copyWithin(0, 3);
