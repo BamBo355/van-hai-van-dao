@@ -22,6 +22,8 @@ interface BeastEntry {
   labelKey: string;
   redrawLabel: (name: string, hp: number, maxHp: number, aggro: boolean) => void;
   eyeMaterial: THREE.MeshStandardMaterial;
+  legs: THREE.Mesh[];
+  tail: THREE.Mesh;
   target: BeastSnapshot;
   flashT: number;
   lungeT: number;
@@ -47,17 +49,17 @@ function makeBeastLabel(): {
   const texture = new THREE.CanvasTexture(canvas);
   const redraw = (name: string, hp: number, maxHp: number, aggro: boolean) => {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = aggro ? "rgba(254,226,226,0.92)" : "rgba(255,255,255,0.88)";
+    ctx.fillStyle = aggro ? "rgba(60,12,16,0.72)" : "rgba(10,24,32,0.55)";
     ctx.beginPath();
     ctx.roundRect(86, 10, 340, 118, 24);
     ctx.fill();
-    ctx.fillStyle = aggro ? "#991b1b" : "#7f1d1d";
+    ctx.fillStyle = aggro ? "#fca5a5" : "rgba(255,255,255,0.96)";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = "bold 42px sans-serif";
     ctx.fillText(name, 256, 48);
     // Thanh máu dưới tên.
-    ctx.fillStyle = "#e5e7eb";
+    ctx.fillStyle = "rgba(255,255,255,0.22)";
     ctx.beginPath();
     ctx.roundRect(126, 82, 260, 26, 13);
     ctx.fill();
@@ -68,7 +70,7 @@ function makeBeastLabel(): {
       ctx.roundRect(126, 82, Math.max(26, 260 * ratio), 26, 13);
       ctx.fill();
     }
-    ctx.fillStyle = "#450a0a";
+    ctx.fillStyle = "#ffffff";
     ctx.font = "bold 24px sans-serif";
     ctx.fillText(`${Math.ceil(hp)}/${maxHp}`, 256, 96);
     texture.needsUpdate = true;
@@ -91,7 +93,7 @@ function makeDamageNumber(): DamageNumber & { dispose: () => void } {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.lineWidth = 10;
-    ctx.strokeStyle = "rgba(255,255,255,0.95)";
+    ctx.strokeStyle = "rgba(20,16,10,0.85)";
     ctx.strokeText(text, 128, 64);
     ctx.fillStyle = color;
     ctx.fillText(text, 128, 64);
@@ -142,38 +144,74 @@ export class Beasts {
     const fur = this.track(new THREE.MeshStandardMaterial({ color, roughness: 0.9 }));
     const dark = this.track(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 }));
 
-    const torso = new THREE.Mesh(this.track(new THREE.SphereGeometry(0.62, 14, 12)), fur);
-    torso.scale.set(0.85, 0.78, 1.45);
-    torso.position.y = 0.78;
+    const furLight = this.track(new THREE.MeshStandardMaterial({
+      color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35), roughness: 0.95,
+    }));
+    const torso = new THREE.Mesh(this.track(new THREE.SphereGeometry(0.62, 20, 16)), fur);
+    torso.scale.set(0.85, 0.8, 1.5);
+    torso.position.y = 0.82;
+    torso.castShadow = true;
     body.add(torso);
-    const head = new THREE.Mesh(this.track(new THREE.SphereGeometry(0.4, 14, 12)), fur);
-    head.position.set(0, 1.05, -0.95);
+    const chest = new THREE.Mesh(this.track(new THREE.SphereGeometry(0.5, 16, 12)), furLight);
+    chest.scale.set(0.82, 0.85, 1);
+    chest.position.set(0, 0.78, -0.55);
+    body.add(chest);
+    // Bờm lông quanh cổ.
+    const mane = new THREE.Mesh(this.track(new THREE.ConeGeometry(0.62, 0.85, 12)), dark);
+    mane.rotation.x = -Math.PI / 2.3;
+    mane.position.set(0, 1.02, -0.62);
+    body.add(mane);
+    const head = new THREE.Mesh(this.track(new THREE.SphereGeometry(0.4, 20, 16)), fur);
+    head.scale.set(0.9, 0.92, 1.05);
+    head.position.set(0, 1.12, -1.0);
+    head.castShadow = true;
     body.add(head);
-    const snout = new THREE.Mesh(this.track(new THREE.ConeGeometry(0.2, 0.55, 8)), dark);
+    const snout = new THREE.Mesh(this.track(new THREE.ConeGeometry(0.21, 0.62, 10)), furLight);
     snout.rotation.x = -Math.PI / 2;
-    snout.position.set(0, 0.95, -1.4);
+    snout.position.set(0, 1.0, -1.48);
     body.add(snout);
-    for (const dx of [-0.2, 0.2]) {
-      const ear = new THREE.Mesh(this.track(new THREE.ConeGeometry(0.13, 0.42, 6)), fur);
-      ear.position.set(dx, 1.48, -0.85);
+    const nose = new THREE.Mesh(this.track(new THREE.SphereGeometry(0.085, 10, 8)), dark);
+    nose.position.set(0, 1.04, -1.76);
+    body.add(nose);
+    for (const dx of [-0.21, 0.21]) {
+      const ear = new THREE.Mesh(this.track(new THREE.ConeGeometry(0.14, 0.48, 8)), fur);
+      ear.position.set(dx, 1.56, -0.88);
+      ear.rotation.z = dx < 0 ? 0.18 : -0.18;
       body.add(ear);
+      const earInner = new THREE.Mesh(this.track(new THREE.ConeGeometry(0.07, 0.3, 6)),
+        this.track(new THREE.MeshStandardMaterial({ color: 0xd98a94, roughness: 0.8 })));
+      earInner.position.set(dx, 1.52, -0.97);
+      body.add(earInner);
     }
+    // Sừng nhỏ phát sáng giữa trán — dấu hiệu yêu thú.
+    const horn = new THREE.Mesh(this.track(new THREE.ConeGeometry(0.07, 0.34, 8)),
+      this.track(new THREE.MeshStandardMaterial({ color: 0x5eead4, emissive: 0x14b8a6, emissiveIntensity: 1.5 })));
+    horn.rotation.x = -0.5;
+    horn.position.set(0, 1.52, -1.12);
+    body.add(horn);
     const eyeMaterial = this.track(
       new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0xdc2626, emissiveIntensity: 0.7 }),
     );
     for (const dx of [-0.16, 0.16]) {
       const eye = new THREE.Mesh(this.track(new THREE.SphereGeometry(0.055, 8, 8)), eyeMaterial);
-      eye.position.set(dx, 1.14, -1.3);
+      eye.position.set(dx, 1.2, -1.34);
       body.add(eye);
     }
+    const legs: THREE.Mesh[] = [];
     for (const [dx, dz] of [[-0.32, -0.55], [0.32, -0.55], [-0.32, 0.6], [0.32, 0.6]] as const) {
-      const leg = new THREE.Mesh(this.track(new THREE.CylinderGeometry(0.11, 0.09, 0.72, 6)), dark);
-      leg.position.set(dx, 0.36, dz);
+      const leg = new THREE.Mesh(this.track(new THREE.CylinderGeometry(0.13, 0.09, 0.78, 8)), fur);
+      leg.position.set(dx, 0.4, dz);
+      leg.castShadow = true;
       body.add(leg);
+      legs.push(leg);
+      const paw = new THREE.Mesh(this.track(new THREE.SphereGeometry(0.13, 10, 8)), dark);
+      paw.scale.set(1, 0.55, 1.35);
+      paw.position.set(dx, 0.07, dz - 0.06);
+      body.add(paw);
     }
-    const tail = new THREE.Mesh(this.track(new THREE.ConeGeometry(0.14, 0.95, 6)), fur);
-    tail.rotation.x = Math.PI / 2.6;
-    tail.position.set(0, 0.95, 1.15);
+    const tail = new THREE.Mesh(this.track(new THREE.ConeGeometry(0.2, 1.15, 10)), furLight);
+    tail.rotation.x = Math.PI / 2.5;
+    tail.position.set(0, 1.0, 1.2);
     body.add(tail);
     // Vòng đỏ dưới chân để nhận ra yêu thú từ xa.
     const ring = new THREE.Mesh(
@@ -198,6 +236,8 @@ export class Beasts {
       labelKey: `${snap.hp}|${snap.aggro}|${snap.alive}`,
       redrawLabel: label.redraw,
       eyeMaterial,
+      legs,
+      tail,
       target: snap,
       flashT: 0,
       lungeT: 0,
@@ -288,6 +328,11 @@ export class Beasts {
       const flash = entry.flashT > 0 ? 1 + entry.flashT * 0.12 : 1;
       entry.body.scale.setScalar(flash);
       entry.body.position.z = entry.lungeT > 0 ? -Math.sin(entry.lungeT * Math.PI) * 0.45 : 0;
+      const gait = target.alive ? (target.aggro ? 11 : 5.5) : 0;
+      entry.legs.forEach((leg, i) => {
+        leg.rotation.x = Math.sin(elapsed * gait + (i % 2 === 0 ? 0 : Math.PI) + (i > 1 ? 0.6 : 0)) * (target.aggro ? 0.5 : 0.28);
+      });
+      entry.tail.rotation.z = Math.sin(elapsed * (target.aggro ? 7 : 3.2)) * 0.32;
     }
     for (const number of this.numbers) {
       if (!number.active) continue;

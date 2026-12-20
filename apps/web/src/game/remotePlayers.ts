@@ -42,18 +42,18 @@ function makeNameLabel(text: string): {
   const redraw = (value: string) => {
     const [name, realm] = value.split("\n");
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "rgba(255,255,255,0.88)";
+    ctx.fillStyle = "rgba(10,24,32,0.55)";
     ctx.beginPath();
     ctx.roundRect(56, 16, 400, realm ? 128 : 80, 24);
     ctx.fill();
-    ctx.fillStyle = "#134e4a";
+    ctx.fillStyle = "rgba(255,255,255,0.96)";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = "bold 44px sans-serif";
     ctx.fillText(name ?? value, 256, realm ? 58 : 56);
     if (realm) {
       ctx.font = "600 34px sans-serif";
-      ctx.fillStyle = "#0f766e";
+      ctx.fillStyle = "#7dd3c8";
       ctx.fillText(realm, 256, 112);
     }
     texture.needsUpdate = true;

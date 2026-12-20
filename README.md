@@ -4,7 +4,7 @@ Game online tu tiên/tiên hiệp 3D trên trình duyệt: ngự kiếm trên bi
 
 ## Trạng thái
 
-Đã có prototype bay ngự kiếm, đảo Thanh Khê đáp được + NPC, đồng bộ hai người chơi cùng zone, nhân vật có đạo hiệu lưu PostgreSQL (TASK-011) và vòng chơi đầu tiên: nhiệm vụ "Linh thảo đầu mùa" hái 3 cây Thanh Linh Thảo, trả nhiệm vụ đột phá Luyện Khí tầng 2, tọa thiền cạnh Trưởng thôn tăng tu vi theo thời gian thật (TASK-013, server authoritative, tiến trình lưu PostgreSQL) và combat đầu tiên (TASK-016): 4 yêu thú quanh đảo (Thanh Lang, Hồ Yêu, Thạch Quy) đi tuần/đuổi/cắn, đánh thường bằng chuột trái hoặc phím J khi đi bộ, hạ yêu thú nhận tu vi, chết trọng thương hồi sinh tại bãi đáp đầy máu không mất tu vi. Tông môn thuộc các task tiếp theo.
+Đã có prototype bay ngự kiếm, đảo Thanh Khê đáp được + NPC, đồng bộ hai người chơi cùng zone, nhân vật có đạo hiệu lưu PostgreSQL (TASK-011) và vòng chơi đầu tiên: nhiệm vụ "Linh thảo đầu mùa" hái 3 cây Thanh Linh Thảo, trả nhiệm vụ đột phá Luyện Khí tầng 2, tọa thiền cạnh Trưởng thôn tăng tu vi theo thời gian thật (TASK-013, server authoritative, tiến trình lưu PostgreSQL) và combat đầu tiên (TASK-016): 4 yêu thú quanh đảo (Thanh Lang, Hồ Yêu, Thạch Quy) đi tuần/đuổi/cắn, đánh thường bằng chuột trái hoặc phím J khi đi bộ, hạ yêu thú nhận tu vi, chết trọng thương hồi sinh tại bãi đáp đầy máu không mất tu vi. Hình ảnh đã đại tu toàn diện (TASK-018): trời shader bình minh, biển mây mềm nhiều lớp, đảo đá displaced với tùng cong/đèn lồng/thác nhỏ, nhân vật/yêu thú dựng chi tiết, HUD kính mờ, bóng đổ mềm và màu phim ACES — toàn bộ bằng code Three.js thuần, không asset ngoài. Tông môn thuộc các task tiếp theo.
 
 ## Ba trụ cột trải nghiệm
 
