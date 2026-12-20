@@ -121,7 +121,9 @@ export default function PlayPage() {
       setFlight,
       setLocked,
       (update: PresenceUpdate) => {
-        room?.send("presence", update);
+        if (!room) return false;
+        room.send("presence", update);
+        return true;
       },
       character,
       (action: QuestAction) => {

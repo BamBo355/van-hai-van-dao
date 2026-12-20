@@ -15,6 +15,7 @@ import {
 import { createInput } from "./input";
 import { ISLAND, canLand, canTakeOff, clampToIsland, distanceXZ, landingPosition, nearIsland, nearNpc, nearPad, shouldShowLandPrompt } from "./islandMath";
 import { createPlayer } from "./player";
+import { PresenceSender } from "./presence";
 import { RemotePlayers, type RemotePlayerSnapshot } from "./remotePlayers";
 import {
   HERB_PICK_RADIUS,
@@ -72,7 +73,8 @@ export function createScene(
   canvas: HTMLCanvasElement,
   onHud: (snapshot: FlightHudSnapshot) => void,
   onLockChange: (locked: boolean) => void,
-  onPresence?: (update: PresenceUpdate) => void,
+  /** Gửi presence vào room; trả false khi room chưa join để nhịp sau gửi lại (TASK-015). */
+  onPresence?: (update: PresenceUpdate) => boolean,
   character?: CharacterProfile | null,
   onQuestAction?: (action: QuestAction) => void,
 ): SceneHandle {
@@ -112,7 +114,7 @@ export function createScene(
   let distanceKm = 0;
   let hudTimer = 0;
   let presenceTimer = 0;
-  let lastSent: PresenceUpdate | null = null;
+  const presenceSender = new PresenceSender();
   let cameraKeyWasDown = false;
   let resetKeyWasDown = false;
   let mode: "flying" | "walking" | "landing" = character?.position.mode === "walking" ? "walking" : "flying";
@@ -363,14 +365,9 @@ export function createScene(
         x: position.x, y: position.y, z: position.z,
         yaw: theta, pitch, bank, mode, speed,
       };
-      const changed = !lastSent
-        || Math.hypot(update.x - lastSent.x, update.y - lastSent.y, update.z - lastSent.z) > 0.05
-        || Math.abs(update.yaw - lastSent.yaw) > 0.01
-        || update.mode !== lastSent.mode;
-      if (changed) {
-        lastSent = update;
-        onPresence(update);
-      }
+      // Chỉ ghi đã gửi khi gói vào được room; ?debug= đặt vị trí trước
+      // khi join nên nhịp đầu bị bỏ, nhịp sau phải tự gửi lại (TASK-015).
+      presenceSender.offer(update, onPresence);
     }
 
     hudTimer -= dt;
