@@ -1,7 +1,7 @@
 import { schema, t, type SchemaType } from "@colyseus/schema";
 
-/** Protocol v4 (TASK-013): nhiệm vụ linh thảo + tu vi/cảnh giới thật. */
-export const PROTOCOL_VERSION = 4 as const;
+/** Protocol v5 (TASK-016): combat yêu thú + máu người chơi. */
+export const PROTOCOL_VERSION = 5 as const;
 
 /** Tên phòng zone đầu tiên: Biển Mây — Thanh Khê. */
 export const ZONE_ROOM = "zone-thanh-khe" as const;
@@ -31,7 +31,9 @@ export type ClientMessage =
   | { type: "quest_harvest"; herbId: string }
   | { type: "quest_turn_in" }
   | { type: "meditate_start" }
-  | { type: "meditate_stop" };
+  | { type: "meditate_stop" }
+  /** Đánh thường một yêu thú; server kiểm tra tầm/cooldown (TASK-016). */
+  | { type: "attack"; beastId: string };
 
 /** Tiến trình tu luyện/nhiệm vụ server gửi về sau mỗi thay đổi (TASK-013). */
 export interface ProgressionUpdate {
@@ -49,6 +51,19 @@ export interface ProgressionUpdate {
   breakthrough?: boolean;
 }
 
+/** Sự kiện combat server phát cho cả zone để hiện số sát thương/hiệu ứng (TASK-016). */
+export interface CombatEvent {
+  kind: "beast_hit" | "player_hit" | "beast_killed" | "player_died" | "player_respawn";
+  beastId?: string;
+  sessionId?: string;
+  /** Sát thương của nhịp này (0 với chết/hồi sinh). */
+  damage: number;
+  x: number;
+  y: number;
+  z: number;
+  notice?: string;
+}
+
 export type ServerMessage =
   | {
       type: "welcome";
@@ -58,7 +73,8 @@ export type ServerMessage =
       character: CharacterProfile | null;
     }
   | { type: "pong"; sentAt: number; serverTime: number }
-  | ({ type: "progression" } & ProgressionUpdate);
+  | ({ type: "progression" } & ProgressionUpdate)
+  | ({ type: "combat" } & CombatEvent);
 
 export function isProtocolCompatible(version: number): boolean {
   return version === PROTOCOL_VERSION;
@@ -80,15 +96,38 @@ export const PlayerState = schema(
     /** Cảnh giới thật (TASK-013) để người khác thấy, server quyết định. */
     realmStage: t.number(),
     meditating: t.boolean(),
+    /** Máu combat (TASK-016), server quyết định. */
+    hp: t.number(),
+    maxHp: t.number(),
+    dead: t.boolean(),
   },
   "PlayerState",
 );
 export type PlayerState = SchemaType<typeof PlayerState>;
 
-/** State toàn zone: map sessionId -> người chơi. */
+/** State một yêu thú trong zone (TASK-016), server AI quyết định vị trí/máu. */
+export const BeastState = schema(
+  {
+    name: t.string(),
+    x: t.number(),
+    y: t.number(),
+    z: t.number(),
+    yaw: t.number(),
+    hp: t.number(),
+    maxHp: t.number(),
+    alive: t.boolean(),
+    /** Đang đuổi/đánh một người chơi, để client đổi màu mắt/nhãn. */
+    aggro: t.boolean(),
+  },
+  "BeastState",
+);
+export type BeastState = SchemaType<typeof BeastState>;
+
+/** State toàn zone: người chơi theo sessionId + yêu thú theo id cố định. */
 export const ZoneState = schema(
   {
     players: t.map(PlayerState),
+    beasts: t.map(BeastState),
   },
   "ZoneState",
 );
@@ -284,6 +323,56 @@ export function sanitizeHarvestedHerbs(input: unknown): string[] {
   if (!Array.isArray(input)) return [];
   const valid = new Set<string>(HERB_SPOTS.map((spot) => spot.id));
   return [...new Set(input.filter((id): id is string => typeof id === "string" && valid.has(id)))];
+}
+
+
+/**
+ * Combat đầu tiên (TASK-016): hằng số dùng chung client hiển thị + server
+ * quyết định. Máu/sát thương người chơi tăng theo tầng Luyện Khí.
+ */
+export const BEAST_SPOTS = [
+  { id: "thanh-lang-1", name: "Thanh Lang", x: -11, z: -184, color: 0x5b7a99 },
+  { id: "thanh-lang-2", name: "Thanh Lang", x: 13, z: -180, color: 0x5b7a99 },
+  { id: "ho-yeu-1", name: "Hồ Yêu", x: -5, z: -194, color: 0xc97b3d },
+  { id: "thach-quy-1", name: "Thạch Quy", x: 7, z: -193, color: 0x6b7f5e },
+] as const;
+export type BeastId = (typeof BEAST_SPOTS)[number]["id"];
+export const BEAST_MAX_HP = 60 as const;
+export const BEAST_DAMAGE = 8 as const;
+export const BEAST_REWARD_EXP = 15 as const;
+export const BEAST_RESPAWN_SECONDS = 20 as const;
+export const BEAST_AGGRO_RADIUS = 9 as const;
+export const BEAST_LEASH_RADIUS = 16 as const;
+export const BEAST_ATTACK_RANGE = 1.9 as const;
+export const BEAST_ATTACK_COOLDOWN_MS = 1200 as const;
+export const BEAST_PATROL_RADIUS = 4 as const;
+export const BEAST_PATROL_SPEED = 1.2 as const;
+export const BEAST_CHASE_SPEED = 3.4 as const;
+/** Đánh thường người chơi: tầm cận chiến + cooldown, server kiểm tra cả hai. */
+export const PLAYER_ATTACK_RANGE = 2.8 as const;
+export const PLAYER_ATTACK_COOLDOWN_MS = 600 as const;
+/** Chết trọng thương bao lâu thì hồi sinh tại bãi đáp, đầy máu, không mất tu vi. */
+export const PLAYER_RESPAWN_SECONDS = 5 as const;
+/** Ngoài combat 5 giây thì hồi máu dần. */
+export const PLAYER_REGEN_DELAY_MS = 5000 as const;
+export const PLAYER_REGEN_PER_SECOND = 3 as const;
+/** Bãi đáp Thanh Khê Đảo, điểm hồi sinh (khớp ISLAND ở client). */
+export const RESPAWN_POINT = { x: 0, y: ISLAND_SURFACE_Y, z: -166 } as const;
+
+export function beastSpotById(id: unknown): (typeof BEAST_SPOTS)[number] | null {
+  return BEAST_SPOTS.find((spot) => spot.id === id) ?? null;
+}
+
+/** Máu tối đa theo tầng Luyện Khí 1-9. */
+export function playerMaxHp(stage: number): number {
+  const safe = Number.isFinite(stage) ? Math.min(9, Math.max(1, Math.floor(stage))) : 1;
+  return 100 + (safe - 1) * 20;
+}
+
+/** Sát thương đánh thường theo tầng Luyện Khí 1-9. */
+export function playerAttackDamage(stage: number): number {
+  const safe = Number.isFinite(stage) ? Math.min(9, Math.max(1, Math.floor(stage))) : 1;
+  return 12 + (safe - 1) * 3;
 }
 
 const BLOCKED_NAME_PARTS = ["admin", "system", "fuck", "shit", "địt", "đụ", "lồn", "cặc"];

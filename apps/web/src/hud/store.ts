@@ -21,6 +21,12 @@ interface HudState extends FlightHudSnapshot {
   progressionNotice: string | null;
   /** Chữ nổi đột phá giữa màn hình, tự tắt sau 2.5s (TASK-014). */
   breakthroughLabel: string | null;
+  /** Máu combat của chính mình (TASK-016), server gửi qua state. */
+  hp: number;
+  maxHp: number;
+  dead: boolean;
+  combatNotice: string | null;
+  setCombat: (combat: { hp: number; maxHp: number; dead: boolean; combatNotice: string | null }) => void;
   setConnection: (connection: HudState["connection"]) => void;
   setZone: (zoneCount: number, zoneNotice: string | null) => void;
   setCharacter: (characterName: string | null, realmLabel: string | null) => void;
@@ -64,6 +70,11 @@ export const useHudStore = create<HudState>((set) => ({
   meditationSlowed: false,
   progressionNotice: null,
   breakthroughLabel: null,
+  hp: 100,
+  maxHp: 100,
+  dead: false,
+  combatNotice: null,
+  setCombat: (combat) => set(combat),
   setConnection: (connection) => set({ connection }),
   setZone: (zoneCount, zoneNotice) => set({ zoneCount, zoneNotice }),
   setCharacter: (characterName, realmLabel) => set({ characterName, realmLabel }),

@@ -17,15 +17,18 @@ import { ISLAND, canLand, canTakeOff, clampToIsland, distanceXZ, landingPosition
 import { createPlayer } from "./player";
 import { PresenceSender } from "./presence";
 import { RemotePlayers, type RemotePlayerSnapshot } from "./remotePlayers";
+import { Beasts, type BeastSnapshot } from "./beasts";
 import {
   HERB_PICK_RADIUS,
   HERB_SPOTS,
   MEDITATION_RADIUS,
   MEDITATION_SPOT,
+  PLAYER_ATTACK_RANGE,
   PRESENCE_SEND_HZ,
   QUEST_HERB_COUNT,
   robeColorById,
   type CharacterProfile,
+  type CombatEvent,
   type PresenceUpdate,
   type ProgressionUpdate,
   type QuestState,
@@ -63,6 +66,12 @@ const START = new THREE.Vector3(0, 20, 40);
  */
 export interface SceneHandle {
   dispose: () => void;
+  /** Đồng bộ yêu thú từ state server (TASK-016). */
+  syncBeasts: (snapshots: BeastSnapshot[]) => void;
+  /** Sự kiện combat: số sát thương nổi; chết/hồi sinh của chính mình. */
+  onCombatEvent: (event: CombatEvent, ownSessionId: string | null) => void;
+  /** Máu/chết của chính mình từ state server, để khóa điều khiển khi trọng thương. */
+  setOwnCombat: (hp: number, maxHp: number, dead: boolean) => void;
   /** Đồng bộ nhân vật người chơi khác từ state server (TASK-010). */
   syncRemotePlayers: (snapshots: RemotePlayerSnapshot[]) => void;
   /** Nhận tiến trình nhiệm vụ/tu vi từ server: ẩn linh thảo, hiệu ứng đột phá. */
@@ -77,6 +86,7 @@ export function createScene(
   onPresence?: (update: PresenceUpdate) => boolean,
   character?: CharacterProfile | null,
   onQuestAction?: (action: QuestAction) => void,
+  onAttack?: (beastId: string) => void,
 ): SceneHandle {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -85,6 +95,9 @@ export function createScene(
   const robe = robeColorById(character?.robeColor ?? "thanh");
   const player = createPlayer(scene, { robe: robe.robe, scarf: robe.scarf });
   const remotePlayers = new RemotePlayers(scene);
+  const beasts = new Beasts(scene);
+  let ownDead = false;
+  let swingT = 0;
   const rig = new CameraRig();
   const input = createInput(canvas, onLockChange);
 
@@ -148,7 +161,7 @@ export function createScene(
   };
   // Hỗ trợ QA headless: ?debug=landed|dialog, chỉ ở development (TASK-009).
   const debug = process.env.NODE_ENV === "development" ? new URLSearchParams(window.location.search).get("debug") : null;
-  if (debug === "landed" || debug === "dialog" || debug === "herb" || debug === "meditate") {
+  if (debug === "landed" || debug === "dialog" || debug === "herb" || debug === "meditate" || debug === "beast") {
     mode = "walking";
     position.set(ISLAND.padX, ISLAND.surfaceY, ISLAND.padZ + 2);
     theta = thetaTarget = 0;
@@ -163,6 +176,11 @@ export function createScene(
     }
     if (debug === "meditate") {
       position.set(MEDITATION_SPOT.x, ISLAND.surfaceY, MEDITATION_SPOT.z);
+    }
+    if (debug === "beast") {
+      // Đứng cạnh ổ Thanh Lang đầu tiên để QA combat (TASK-016).
+      position.set(-9, ISLAND.surfaceY, -184);
+      theta = thetaTarget = -Math.PI / 2;
     }
   }
   const onCloseDialog = () => { dialog = false; };
@@ -183,7 +201,7 @@ export function createScene(
     if (distanceXZ(position.x, position.z, ISLAND.padX, ISLAND.padZ) > ISLAND.landPromptRearmDistance) landPromptArmed = true;
 
     // Tương tác đảo: F đáp/cất cánh, E nói chuyện/đóng thoại (TASK-008).
-    if (pressed("KeyF")) {
+    if (pressed("KeyF") && !ownDead) {
       if (mode === "flying" && canLand(position, speed) && shouldShowLandPrompt({ canLandNow: true, cooldownRemaining: landPromptCooldown, armed: landPromptArmed })) {
         mode = "landing";
         landingT = 0;
@@ -200,7 +218,7 @@ export function createScene(
         player.setWalking(false);
       }
     }
-    if (pressed("KeyE") && mode === "walking") {
+    if (pressed("KeyE") && mode === "walking" && !ownDead) {
       if (dialog) {
         dialog = false;
       } else if (
@@ -237,6 +255,19 @@ export function createScene(
       onQuestAction?.({ type: "meditate_stop" });
     }
     if (pressed("Enter") && dialog) dialog = false;
+    // Đánh thường (TASK-016): chuột trái khi khóa chuột hoặc phím J, chỉ khi đi bộ.
+    const attackPressed = input.attackClicked || pressed("KeyJ");
+    input.attackClicked = false;
+    if (attackPressed && mode === "walking" && !dialog && !ownDead) {
+      if (meditating) {
+        meditating = false;
+        onQuestAction?.({ type: "meditate_stop" });
+      }
+      swingT = 1;
+      const target = beasts.nearestAlive(position.x, position.z, PLAYER_ATTACK_RANGE + 0.6);
+      if (target) onAttack?.(target.id);
+    }
+    swingT = Math.max(0, swingT - dt * 3.2);
 
     if (mode !== "landing") {
       thetaTarget += input.mouseDX * flightConfig.mouseSensitivity;
@@ -314,7 +345,7 @@ export function createScene(
       distanceKm += (speed * dt) / 1000;
     } else {
       // Đi bộ trên đảo: WASD theo hướng nhìn, đóng thoại thì đứng yên.
-      const still = dialog || meditating;
+      const still = dialog || meditating || ownDead;
       const forward = still ? 0 : (keys.has("KeyW") ? 1 : 0) + (keys.has("KeyS") ? -1 : 0);
       const strafe = still ? 0 : (keys.has("KeyD") ? 1 : 0) + (keys.has("KeyA") ? -1 : 0);
       const sin = Math.sin(theta);
@@ -334,6 +365,10 @@ export function createScene(
     player.group.rotation.y = -theta;
     player.group.rotation.x = -pitch;
     player.group.rotation.z = bank;
+    if (swingT > 0 && mode === "walking") {
+      player.group.rotation.x += Math.sin(swingT * Math.PI) * -0.55;
+    }
+    if (ownDead) player.group.rotation.z += Math.PI / 2.4;
     player.scarf.rotation.x = -0.25 - speed / 60 + Math.sin(elapsed * 9) * 0.12 * (speed / flightConfig.cruiseSpeed);
 
     const positions = player.trailPositions;
@@ -356,6 +391,7 @@ export function createScene(
     world.update(position, velocity, dt);
     rig.update(position, theta, pitch, bank, speed / flightConfig.boostSpeed, dt);
     remotePlayers.update(Date.now());
+    beasts.update(dt, elapsed);
 
     // Gửi vị trí của mình 12 Hz, chỉ khi thay đổi đáng kể (TASK-010).
     presenceTimer -= dt;
@@ -415,6 +451,10 @@ export function createScene(
                             distanceXZ(position.x, position.z, spot.x, spot.z) <= HERB_PICK_RADIUS,
                         );
                         if (herb) return `E — Hái Thanh Linh Thảo (${questProgress}/${QUEST_HERB_COUNT})`;
+                        const beast = beasts.nearestAlive(
+                          position.x, position.z, PLAYER_ATTACK_RANGE + 0.6,
+                        );
+                        if (beast) return `Chuột trái / J — Đánh ${beast.name}`;
                         return nearPad(position) ? "F — Cất cánh" : null;
                       })(),
       });
@@ -425,6 +465,28 @@ export function createScene(
 
   return {
     syncRemotePlayers: (snapshots) => remotePlayers.sync(snapshots),
+    syncBeasts: (snapshots) => beasts.sync(snapshots),
+    setOwnCombat: (_hp, _maxHp, dead) => {
+      ownDead = dead;
+      if (dead) dialog = false;
+    },
+    onCombatEvent: (event, ownSessionId) => {
+      beasts.onCombatEvent(event, ownSessionId);
+      if (event.sessionId === ownSessionId && event.kind === "player_respawn") {
+        // Server đã dời state về bãi đáp; client dời nhân vật theo.
+        position.set(event.x, event.y, event.z);
+        mode = "walking";
+        dialog = false;
+        meditating = false;
+        player.setWalking(true);
+        ownDead = false;
+      }
+      if (event.sessionId === ownSessionId && event.kind === "player_died") {
+        ownDead = true;
+        dialog = false;
+        meditating = false;
+      }
+    },
     setProgression: (update) => {
       questState = update.questState;
       questProgress = update.questProgress;
@@ -446,6 +508,7 @@ export function createScene(
       breakthroughRing.geometry.dispose();
       (breakthroughRing.material as THREE.Material).dispose();
       remotePlayers.dispose();
+      beasts.dispose();
       world.dispose();
       renderer.dispose();
     },

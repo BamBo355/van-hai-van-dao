@@ -1,5 +1,6 @@
 import { Room, type Client } from "colyseus";
 import {
+  BeastState,
   PRESENCE_MAX_HZ,
   PROTOCOL_VERSION,
   PlayerState,
@@ -8,6 +9,7 @@ import {
   sanitizePresence,
   tempDisplayName,
   type CharacterProfile,
+  type CombatEvent,
   type PlayerMode,
   type ServerMessage,
 } from "@van-hai/shared";
@@ -24,6 +26,17 @@ import {
   type QuestActionResult,
   type QuestSessionState,
 } from "../quest.js";
+import {
+  newBeasts,
+  newPlayerCombat,
+  playerAttack,
+  syncPlayerStage,
+  tickCombat,
+  type BeastEntity,
+  type CombatPlayerRef,
+  type PlayerCombatState,
+} from "../combat.js";
+import { normalizeProgression } from "../persistence/characters.js";
 
 /**
  * Phòng zone Biển Mây — Thanh Khê (TASK-010, nhiệm vụ/tu luyện TASK-013).
@@ -41,6 +54,10 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
   /** sessionId -> tiến trình nhiệm vụ/tọa thiền của nhân vật thật (TASK-013). */
   private questSessions = new Map<string, QuestSessionState>();
   private meditationTimer: ReturnType<typeof setInterval> | null = null;
+  /** Combat TASK-016: yêu thú của zone + máu từng phiên, server quyết định. */
+  private beasts: BeastEntity[] = newBeasts();
+  private combatStates = new Map<string, PlayerCombatState>();
+  private combatTimer: ReturnType<typeof setInterval> | null = null;
 
   /** Áp kết quả hành động nhiệm vụ: cập nhật state phát cho zone, lưu DB, báo client. */
   private async applyQuestResult(client: Client, result: QuestActionResult): Promise<void> {
@@ -48,6 +65,12 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
     if (player) {
       player.realmStage = result.update.realmStage;
       player.meditating = result.update.meditating;
+      const combat = this.combatStates.get(client.sessionId);
+      if (combat) {
+        syncPlayerStage(combat, result.update.realmStage);
+        player.hp = combat.hp;
+        player.maxHp = combat.maxHp;
+      }
     }
     const characterId = this.characterIds.get(client.sessionId);
     const session = this.questSessions.get(client.sessionId);
@@ -82,6 +105,149 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
     void this.applyQuestResult(client, run(session, pos));
   }
 
+
+  /** Ghi trạng thái yêu thú vào Schema để phát cho cả zone. */
+  private syncBeastStates(): void {
+    for (const beast of this.beasts) {
+      let state = this.state.beasts.get(beast.id);
+      if (!state) {
+        state = new BeastState();
+        this.state.beasts.set(beast.id, state);
+      }
+      state.name = beast.name;
+      state.x = beast.x;
+      state.y = 30;
+      state.z = beast.z;
+      state.yaw = beast.yaw;
+      state.hp = beast.hp;
+      state.maxHp = beast.maxHp;
+      state.alive = beast.alive;
+      state.aggro = beast.aggro;
+    }
+  }
+
+  private syncPlayerCombat(sessionId: string): void {
+    const player = this.state.players.get(sessionId);
+    const combat = this.combatStates.get(sessionId);
+    if (!player || !combat) return;
+    player.hp = combat.hp;
+    player.maxHp = combat.maxHp;
+    player.dead = combat.dead;
+  }
+
+  private broadcastCombat(event: CombatEvent): void {
+    const message: ServerMessage = { type: "combat", ...event };
+    this.broadcast("combat", message);
+  }
+
+  /** Một nhịp AI yêu thú 10 Hz + hồi máu/hồi sinh (TASK-016). */
+  private combatTick(): void {
+    const players: CombatPlayerRef[] = [];
+    for (const client of this.clients) {
+      const player = this.state.players.get(client.sessionId);
+      const combat = this.combatStates.get(client.sessionId);
+      if (!player || !combat) continue;
+      players.push({
+        sessionId: client.sessionId,
+        name: player.name,
+        pos: { x: player.x, y: player.y, z: player.z, mode: player.mode as PlayerMode },
+        combat,
+      });
+    }
+    const events = tickCombat(this.beasts, players, 0.1, Date.now());
+    for (const event of events) {
+      if (event.kind === "player_respawn" && event.sessionId) {
+        // Hồi sinh tại bãi đáp: server dời vị trí, client nhận event tự dời theo.
+        const player = this.state.players.get(event.sessionId);
+        if (player) {
+          player.x = event.x;
+          player.y = event.y;
+          player.z = event.z;
+          player.mode = "walking";
+          player.speed = 0;
+        }
+        const session = this.questSessions.get(event.sessionId);
+        if (session?.meditating) {
+          session.meditating = false;
+          session.meditationAnchor = null;
+          session.meditationSeconds = 0;
+          if (player) player.meditating = false;
+        }
+      }
+      if (event.kind === "player_died" && event.sessionId) {
+        const session = this.questSessions.get(event.sessionId);
+        if (session?.meditating) {
+          session.meditating = false;
+          session.meditationAnchor = null;
+          session.meditationSeconds = 0;
+          const player = this.state.players.get(event.sessionId);
+          if (player) player.meditating = false;
+        }
+      }
+      this.broadcastCombat(event);
+    }
+    for (const player of players) this.syncPlayerCombat(player.sessionId);
+    this.syncBeastStates();
+  }
+
+  /** Đánh thường: server kiểm tra, kết liễu thì thưởng tu vi + lưu DB. */
+  private async attackAction(client: Client, beastId: unknown): Promise<void> {
+    const combat = this.combatStates.get(client.sessionId);
+    const pos = this.actorPosition(client);
+    const player = this.state.players.get(client.sessionId);
+    if (!combat || !pos || !player) return;
+    const result = playerAttack(
+      this.beasts, combat, pos, player.realmStage, beastId, Date.now(),
+    );
+    if (!result.ok) {
+      if (result.notice) {
+        const message: ServerMessage = {
+          type: "combat", kind: "beast_hit", damage: 0, x: pos.x, y: pos.y, z: pos.z,
+          sessionId: client.sessionId, notice: result.notice,
+        };
+        client.send("combat", message);
+      }
+      return;
+    }
+    if (result.event) {
+      this.broadcastCombat({ ...result.event, sessionId: client.sessionId });
+    }
+    this.syncBeastStates();
+    if (result.killed && result.rewardExp > 0) {
+      const session = this.questSessions.get(client.sessionId);
+      const characterId = this.characterIds.get(client.sessionId);
+      if (session) {
+        const stageBefore = cultivationStage(session.progression.cultivationExp);
+        session.progression = normalizeProgression({
+          ...session.progression,
+          cultivationExp: session.progression.cultivationExp + result.rewardExp,
+        });
+        const stageAfter = cultivationStage(session.progression.cultivationExp);
+        if (this.characters && characterId) {
+          await this.characters.saveProgression(characterId, session.progression).catch((error) => {
+            console.error("[game-server] lưu tu vi combat thất bại:", error);
+          });
+        }
+        const update: ServerMessage = {
+          type: "progression",
+          cultivationExp: session.progression.cultivationExp,
+          realmStage: stageAfter,
+          questState: session.progression.questState,
+          questProgress: session.progression.questProgress,
+          harvestedHerbs: [...session.progression.harvestedHerbs],
+          meditating: session.meditating,
+          ...(stageAfter > stageBefore
+            ? { breakthrough: true, notice: `Tu vi hội tụ — đột phá Luyện Khí tầng ${stageAfter}!` }
+            : {}),
+        };
+        client.send("progression", update);
+        player.realmStage = stageAfter;
+        syncPlayerStage(combat, stageAfter);
+        this.syncPlayerCombat(client.sessionId);
+      }
+    }
+  }
+
   private async savePositions(): Promise<void> {
     if (!this.characters) return;
     for (const [sessionId, characterId] of this.characterIds) {
@@ -97,6 +263,9 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
 
   override async onCreate(): Promise<void> {
     this.state = new ZoneState();
+    this.beasts = newBeasts();
+    this.syncBeastStates();
+    this.combatTimer = setInterval(() => this.combatTick(), 100);
     this.characters = await getCharacterRepository();
     // Lưu vị trí theo nhịp thưa 10 giây; rời phòng lưu ngay ở onLeave.
     this.saveTimer = setInterval(() => void this.savePositions(), 10_000);
@@ -125,6 +294,10 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
     );
     this.onMessage("meditate_stop", (client: Client) =>
       this.questAction(client, (session) => stopMeditation(session)),
+    );
+
+    this.onMessage("attack", (client: Client, message: { beastId?: unknown }) =>
+      void this.attackAction(client, message?.beastId),
     );
 
     this.onMessage("ping", (client: Client, message: { sentAt?: unknown }) => {
@@ -184,6 +357,11 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
       player.mode = "flying";
       player.realmStage = 1;
     }
+    const combat = newPlayerCombat(player.realmStage);
+    this.combatStates.set(client.sessionId, combat);
+    player.hp = combat.hp;
+    player.maxHp = combat.maxHp;
+    player.dead = false;
     this.state.players.set(client.sessionId, player);
 
     const welcome: ServerMessage = {
@@ -213,10 +391,12 @@ export class ZoneRoom extends Room<{ state: ZoneState }> {
     this.lastPresenceAt.delete(client.sessionId);
     this.characterIds.delete(client.sessionId);
     this.questSessions.delete(client.sessionId);
+    this.combatStates.delete(client.sessionId);
   }
 
   override onDispose(): void {
     if (this.saveTimer) clearInterval(this.saveTimer);
     if (this.meditationTimer) clearInterval(this.meditationTimer);
+    if (this.combatTimer) clearInterval(this.combatTimer);
   }
 }
