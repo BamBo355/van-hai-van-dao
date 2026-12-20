@@ -70,6 +70,9 @@ const roomB = (await new Client(endpoint).joinOrCreate(
 )) as AnyRoom;
 roomA.onMessage("welcome", () => {});
 roomB.onMessage("welcome", () => {});
+// Kênh combat phát cả zone (TASK-016): đăng ký để SDK không cảnh báo.
+roomA.onMessage("combat", () => {});
+roomB.onMessage("combat", () => {});
 console.log("JOIN OK", roomA.sessionId, roomB.sessionId);
 
 // Hái khi chưa nhận nhiệm vụ: server phải từ chối, tiến độ giữ 0.

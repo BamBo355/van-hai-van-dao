@@ -338,16 +338,16 @@ export const BEAST_SPOTS = [
 ] as const;
 export type BeastId = (typeof BEAST_SPOTS)[number]["id"];
 export const BEAST_MAX_HP = 60 as const;
-export const BEAST_DAMAGE = 8 as const;
+export const BEAST_DAMAGE = 10 as const;
 export const BEAST_REWARD_EXP = 15 as const;
 export const BEAST_RESPAWN_SECONDS = 20 as const;
-export const BEAST_AGGRO_RADIUS = 9 as const;
+export const BEAST_AGGRO_RADIUS = 10 as const;
 export const BEAST_LEASH_RADIUS = 16 as const;
 export const BEAST_ATTACK_RANGE = 1.9 as const;
 export const BEAST_ATTACK_COOLDOWN_MS = 1200 as const;
 export const BEAST_PATROL_RADIUS = 4 as const;
 export const BEAST_PATROL_SPEED = 1.2 as const;
-export const BEAST_CHASE_SPEED = 3.4 as const;
+export const BEAST_CHASE_SPEED = 4.6 as const;
 /** Đánh thường người chơi: tầm cận chiến + cooldown, server kiểm tra cả hai. */
 export const PLAYER_ATTACK_RANGE = 2.8 as const;
 export const PLAYER_ATTACK_COOLDOWN_MS = 600 as const;

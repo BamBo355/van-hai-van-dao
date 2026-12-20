@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BEAST_DAMAGE,
   BEAST_MAX_HP,
   BEAST_RESPAWN_SECONDS,
   BEAST_REWARD_EXP,
@@ -110,7 +111,7 @@ describe("combat yêu thú TASK-016", () => {
     player.pos = walking(beast.x + 1, beast.z);
     const events = tickCombat(beasts, [player], 0.1, 12_000);
     expect(events.some((e) => e.kind === "player_hit" && e.sessionId === "a")).toBe(true);
-    expect(player.combat.hp).toBe(player.combat.maxHp - 8);
+    expect(player.combat.hp).toBe(player.combat.maxHp - BEAST_DAMAGE);
     const hpAfterBite = player.combat.hp;
     tickCombat(beasts, [player], 0.1, 12_500);
     expect(player.combat.hp).toBe(hpAfterBite);

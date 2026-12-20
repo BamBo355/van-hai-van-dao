@@ -44,6 +44,9 @@ const roomA = await timeout(clientA.joinOrCreate(ZONE_ROOM, { characterId: charA
 const roomB = await timeout(clientB.joinOrCreate(ZONE_ROOM, { characterId: charB.id }, ZoneState), "B join");
 roomA.onMessage("welcome", () => {});
 roomB.onMessage("welcome", () => {});
+// Kênh combat phát cả zone (TASK-016): đăng ký để SDK không cảnh báo.
+roomA.onMessage("combat", () => {});
+roomB.onMessage("combat", () => {});
 console.log("JOIN OK", roomA.sessionId, roomB.sessionId);
 
 const sawA = new Promise<{ name: string; robeColor: string; x: number }>((resolve) => {
