@@ -392,7 +392,7 @@ export default function PlayPage() {
         </div>
       )}
       {hud.dead && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-red-950/35">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-red-950/55">
           <div className="rounded-2xl bg-white/92 px-10 py-7 text-center shadow-xl">
             <p className="text-2xl font-bold text-red-900">Trọng thương</p>
             <p className="mt-2 text-sm text-slate-700">
