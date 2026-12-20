@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BEAST_SPOTS,
   CULTIVATION_STAGE_THRESHOLDS,
   HERB_SPOTS,
   PROTOCOL_VERSION,
@@ -14,16 +15,19 @@ import {
   sanitizePresence,
   tempDisplayName,
   validateCharacterName,
+  beastSpotById,
   characterNameKey,
+  playerAttackDamage,
+  playerMaxHp,
   isRobeColorId,
   type PresenceSample,
 } from "./index.js";
 
 describe("protocol", () => {
   it("khóa protocol_version hiện tại", () => {
-    expect(PROTOCOL_VERSION).toBe(4);
-    expect(isProtocolCompatible(4)).toBe(true);
-    expect(isProtocolCompatible(3)).toBe(false);
+    expect(PROTOCOL_VERSION).toBe(5);
+    expect(isProtocolCompatible(5)).toBe(true);
+    expect(isProtocolCompatible(4)).toBe(false);
     expect(isProtocolCompatible(999)).toBe(false);
   });
 });
@@ -129,5 +133,25 @@ describe("tu vi / ngưỡng đột phá (TASK-013)", () => {
       HERB_SPOTS[0].id,
     ]);
     expect(sanitizeHarvestedHerbs("khong-phai-mang")).toEqual([]);
+  });
+});
+
+describe("combat hằng số (TASK-016)", () => {
+  it("4 yêu thú cố định trên đảo, tra theo id", () => {
+    expect(BEAST_SPOTS).toHaveLength(4);
+    for (const spot of BEAST_SPOTS) {
+      expect(Math.hypot(spot.x, spot.z + 180)).toBeLessThan(20);
+    }
+    expect(beastSpotById("thanh-lang-1")?.name).toBe("Thanh Lang");
+    expect(beastSpotById("khong-co")).toBeNull();
+    expect(beastSpotById(42)).toBeNull();
+  });
+
+  it("máu/sát thương theo tầng, kẹp ngoài khoảng", () => {
+    expect(playerMaxHp(1)).toBe(100);
+    expect(playerMaxHp(9)).toBe(260);
+    expect(playerMaxHp(99)).toBe(260);
+    expect(playerAttackDamage(1)).toBe(12);
+    expect(playerAttackDamage(0)).toBe(12);
   });
 });

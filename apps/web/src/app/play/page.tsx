@@ -12,12 +12,14 @@ import {
   realmLabelForExp,
   stageProgress,
   type CharacterProfile,
+  type CombatEvent,
   type PresenceUpdate,
   type ProgressionUpdate,
   type RobeColorId,
 } from "@van-hai/shared";
 import { createScene, type QuestAction } from "@/game/createScene";
 import type { RemotePlayerSnapshot } from "@/game/remotePlayers";
+import type { BeastSnapshot } from "@/game/beasts";
 import { useHudStore } from "@/hud/store";
 
 const COMPASS_POINTS: Record<number, string> = { 0: "B", 45: "ĐB", 90: "Đ", 135: "ĐN", 180: "N", 225: "TN", 270: "T", 315: "TB" };
@@ -102,7 +104,7 @@ export default function PlayPage() {
     if (!canvasRef.current || !character || character === "create") return;
     let cancelled = false;
     let room: Room<unknown, ZoneState> | null = null;
-    const { setFlight, setLocked, setConnection, setZone, setProgression } = useHudStore.getState();
+    const { setFlight, setLocked, setConnection, setZone, setProgression, setCombat } = useHudStore.getState();
     useHudStore.getState().setCharacter(character.name, realmLabelForExp(character.cultivationExp));
     setProgression({
       cultivationExp: character.cultivationExp,
@@ -128,6 +130,9 @@ export default function PlayPage() {
       character,
       (action: QuestAction) => {
         room?.send(action.type, action.type === "quest_harvest" ? { herbId: action.herbId } : {});
+      },
+      (beastId: string) => {
+        room?.send("attack", { beastId });
       },
     );
     setConnection("connecting");
@@ -190,6 +195,24 @@ export default function PlayPage() {
             );
           }
         });
+        let combatNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+        room.onMessage("combat", (event: CombatEvent) => {
+          if (cancelled) return;
+          scene.onCombatEvent(event, room!.sessionId);
+          const mine = event.sessionId === room!.sessionId;
+          if (event.notice && (mine || event.kind === "beast_killed")) {
+            const state = useHudStore.getState();
+            setCombat({
+              hp: state.hp, maxHp: state.maxHp, dead: state.dead,
+              combatNotice: event.notice,
+            });
+            if (combatNoticeTimer) clearTimeout(combatNoticeTimer);
+            combatNoticeTimer = setTimeout(() => {
+              const current = useHudStore.getState();
+              setCombat({ hp: current.hp, maxHp: current.maxHp, dead: current.dead, combatNotice: null });
+            }, 5000);
+          }
+        });
         if (cancelled) {
           void room.leave();
           return;
@@ -225,6 +248,25 @@ export default function PlayPage() {
             });
           });
           scene.syncRemotePlayers(snapshots);
+          const beastSnapshots: BeastSnapshot[] = [];
+          state.beasts.forEach((beast, id) => {
+            beastSnapshots.push({
+              id, name: beast.name, x: beast.x, y: beast.y, z: beast.z, yaw: beast.yaw,
+              hp: beast.hp, maxHp: beast.maxHp, alive: beast.alive, aggro: beast.aggro,
+            });
+          });
+          scene.syncBeasts(beastSnapshots);
+          const own = state.players.get(room!.sessionId);
+          if (own) {
+            scene.setOwnCombat(own.hp, own.maxHp, own.dead);
+            const current = useHudStore.getState();
+            if (current.hp !== own.hp || current.maxHp !== own.maxHp || current.dead !== own.dead) {
+              setCombat({
+                hp: own.hp, maxHp: own.maxHp, dead: own.dead,
+                combatNotice: current.combatNotice,
+              });
+            }
+          }
           for (const id of current.keys()) if (!seenAt.has(id)) seenAt.set(id, now);
           const joinedNames = [...current].filter(([id]) => id !== room!.sessionId && !known.has(id)).map(([, name]) => name);
           // Bỏ qua phiên ma StrictMode mount hai lần: vào rồi rời trong <2s.
@@ -289,13 +331,25 @@ export default function PlayPage() {
                   : ""}
               </p>
             </div>
+            <div className="mt-2">
+              <div className="h-2.5 overflow-hidden rounded bg-slate-300">
+                <div
+                  className={`h-full transition-[width] duration-200 ${hud.hp / Math.max(hud.maxHp, 1) > 0.35 ? "bg-red-500" : "bg-red-800"}`}
+                  style={{ width: `${Math.max(0, Math.min(100, (hud.hp / Math.max(hud.maxHp, 1)) * 100))}%` }}
+                />
+              </div>
+              <p className="mt-1 whitespace-nowrap text-xs font-semibold text-red-800">
+                Máu {Math.ceil(hud.hp)} / {hud.maxHp}
+                {hud.dead ? " · trọng thương" : ""}
+              </p>
+            </div>
             <p className="mt-1 font-medium text-teal-900">
               {hud.questState === "none" && `Nhiệm vụ: gặp Trưởng thôn nhận "${QUEST_NAME}"`}
               {hud.questState === "active" &&
                 (hud.questProgress >= QUEST_HERB_COUNT
                   ? `Nhiệm vụ "${QUEST_NAME}": quay lại trả Trưởng thôn`
                   : `Nhiệm vụ "${QUEST_NAME}": hái Thanh Linh Thảo ${hud.questProgress}/${QUEST_HERB_COUNT}`)}
-              {hud.questState === "done" && "Tọa thiền cạnh Trưởng thôn để tăng tu vi"}
+              {hud.questState === "done" && "Đánh yêu thú quanh đảo nhận tu vi, hoặc tọa thiền cạnh Trưởng thôn"}
             </p>
           </>
         )}
@@ -332,7 +386,23 @@ export default function PlayPage() {
           {hud.progressionNotice}
         </div>
       )}
-      {hud.prompt && hud.locked && (
+      {hud.combatNotice && (
+        <div className="pointer-events-none absolute bottom-52 left-1/2 w-[min(560px,92vw)] -translate-x-1/2 rounded-2xl bg-red-50/95 px-5 py-3 text-center text-sm font-semibold text-red-900 shadow">
+          {hud.combatNotice}
+        </div>
+      )}
+      {hud.dead && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-red-950/35">
+          <div className="rounded-2xl bg-white/92 px-10 py-7 text-center shadow-xl">
+            <p className="text-2xl font-bold text-red-900">Trọng thương</p>
+            <p className="mt-2 text-sm text-slate-700">
+              Đạo hữu ngã xuống trước yêu thú. Vài giây nữa sẽ tỉnh lại tại bãi đáp
+              Thanh Khê Đảo, đầy máu, không mất tu vi.
+            </p>
+          </div>
+        </div>
+      )}
+      {hud.prompt && hud.locked && !hud.dead && (
         <div className="pointer-events-none absolute bottom-28 left-1/2 -translate-x-1/2 rounded-full bg-teal-700/90 px-5 py-2 text-sm font-semibold text-white shadow">
           {hud.prompt}
         </div>
@@ -441,6 +511,8 @@ export default function PlayPage() {
               Chuột lái · W/S ga · A/D nghiêng · Space tăng tốc · Shift lướt nhanh
               <br />
               E/Q nâng hạ · F đáp/cất cánh · C camera gần/xa · R về điểm xuất phát · Esc thoát khóa chuột
+              <br />
+              Đi bộ trên đảo: chuột trái / J đánh yêu thú · E tương tác
             </p>
           </div>
         </div>
